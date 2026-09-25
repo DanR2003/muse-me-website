@@ -154,46 +154,100 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
   };
 
   const stopListening = () => {
+    if (silenceRef.current) { window.clearInterval(silenceRef.current); silenceRef.current = null; }
+    finishRef.current = false;
     const rec = recRef.current;
     recRef.current = null;
-    if (rec) {
-      rec.onresult = null;
-      rec.onend = null;
-      rec.onerror = null;
-      try { rec.stop(); } catch { /* already stopped */ }
-    }
+    if (rec && rec.state !== "inactive") { try { rec.stop(); } catch { /* already stopped */ } }
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    void ctxRef.current?.close().catch(() => {});
+    ctxRef.current = null;
     setListening(false);
   };
 
-  const startListening = () => {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) return;
+  const finishListening = () => {
+    finishRef.current = true;
+    const rec = recRef.current;
+    if (rec && rec.state !== "inactive") { try { rec.stop(); return; } catch { /* fall through */ } }
+    finishRef.current = false;
+    stopListening();
+  };
+
+  const transcribe = async (blob: Blob) => {
+    setTranscribing(true);
+    try {
+      const fd = new FormData();
+      fd.append("audio", blob, "question.webm");
+      const res = await fetch("/api/transcribe", { method: "POST", body: fd });
+      const data = (await res.json()) as { text?: string };
+      const text = (data?.text ?? "").trim();
+      if (!res.ok || !text) {
+        setMicHint("Didn't catch that — tap the mic and try again, or type.");
+        return;
+      }
+      await ask(text);
+    } catch {
+      setMicHint("Couldn't send the audio — type your question instead.");
+    } finally {
+      setTranscribing(false);
+    }
+  };
+
+  const startListening = async () => {
     stopSpeaking(); setSpeaking(false);
     stopListening();
     setMicHint("");
-    const rec = new SR();
-    rec.lang = "en-US";
-    rec.interimResults = true;
-    rec.maxAlternatives = 1;
-    rec.onresult = (e: any) => {
-      let text = "";
-      for (let i = 0; i < e.results.length; i++) text += e.results[i]![0].transcript;
-      setDraft(text);
-      const last = e.results[e.results.length - 1];
-      if (last?.isFinal) { stopListening(); ask(text); }
-    };
-    rec.onerror = (e: any) => {
-      stopListening();
-      if (e?.error === "not-allowed" || e?.error === "service-not-allowed") {
-        setMicHint("Microphone is blocked — allow it in your browser, or type your question instead.");
-      } else if (e?.error === "no-speech") {
-        setMicHint("Didn't catch that — tap the mic and try again, or type.");
-      }
-    };
-    rec.onend = () => setListening(false);
-    recRef.current = rec;
-    setListening(true);
-    rec.start();
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setMicHint("This browser can't record audio — please type your question instead.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m));
+      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      rec.onstop = () => {
+        const wasFinish = finishRef.current;
+        finishRef.current = false;
+        stopListening();
+        const recorded = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+        if (!wasFinish || recorded.size < 2000) return;
+        void transcribe(recorded);
+      };
+      rec.onerror = () => {
+        stopListening();
+        setMicHint("Something went wrong with the mic — tap and try again, or type.");
+      };
+      recRef.current = rec;
+      startedAtRef.current = Date.now();
+      setListening(true);
+      rec.start();
+
+      // Auto-stop: end recording after a pause in speech (or 20 s cap).
+      const ctx = new AudioContext();
+      ctxRef.current = ctx;
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      let quietSince = 0;
+      silenceRef.current = window.setInterval(() => {
+        analyser.getByteTimeDomainData(buf);
+        let peak = 0;
+        for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]! - 128));
+        const now = Date.now();
+        if (peak > 6) quietSince = 0;
+        else if (!quietSince) quietSince = now;
+        const elapsed = now - startedAtRef.current;
+        if (elapsed > 20000 || (quietSince && now - quietSince > 1400 && elapsed > 1000)) finishListening();
+      }, 200);
+    } catch {
+      setMicHint("Microphone is blocked — allow it in your browser, or type your question instead.");
+      setListening(false);
+    }
   };
 
   const interrupt = () => {
