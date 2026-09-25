@@ -1,6 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createOpenAI } from "@ai-sdk/openai";
-import { streamText } from "ai";
+import { streamText, type ModelMessage } from "ai";
+import {
+  createLovableAiGatewayRunIdFetch,
+  getLovableAiGatewayRunId,
+  withLovableAiGatewayRunIdHeader,
+} from "@/lib/ai-gateway.server";
+
+const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1";
+const MODEL = "openai/gpt-6-astra";
 
 type Body = {
   mode: "describe" | "ask";
@@ -14,8 +22,8 @@ export const Route = createFileRoute("/api/guide")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const apiKey = process.env['OPENAI_API_KEY'];
-        if (!apiKey) return new Response("OpenAI key is not configured", { status: 500 });
+        const apiKey = process.env["LOVABLE_API_KEY"];
+        if (!apiKey) return new Response("AI is not configured", { status: 500 });
         const body = (await request.json()) as Body;
         const p = body.prefs;
         const a = body.artwork;
@@ -29,26 +37,45 @@ Visitor profile:
 Artwork: "${a.title}" by ${a.artist} (${a.year}).
 Curator's generic description (source of truth, do not invent facts beyond it except widely known context): ${a.description}
 Length: "Quick glance" ≈ 50 words, "A good overview" ≈ 100 words, "Deep dive" ≈ 180 words. Answers to questions: 2–4 spoken sentences.`;
-        const messages =
+        const messages: ModelMessage[] =
           body.mode === "describe"
-            ? [{ role: "user" as const, content: "Give me the personalized audio description of this artwork." }]
+            ? [
+                {
+                  role: "user",
+                  content: "Give me the personalized audio description of this artwork.",
+                },
+              ]
             : [
                 ...(body.history ?? []),
-                { role: "user" as const, content: `I'm interrupting with a question: ${body.question}` },
+                {
+                  role: "user",
+                  content: `I'm interrupting with a question: ${body.question}`,
+                },
               ];
-        const provider = createOpenAI({ apiKey });
-        try {
-          const result = streamText({
-            model: provider.responses("gpt-4o-mini"),
-            system,
-            messages,
-            abortSignal: request.signal,
-            providerOptions: { openai: { store: false } },
-          });
-          return result.toTextStreamResponse();
-        } catch (e) {
-          return new Response(e instanceof Error ? e.message : "AI error", { status: 500 });
-        }
+        const runIdFetch = createLovableAiGatewayRunIdFetch(getLovableAiGatewayRunId(request));
+        const provider = createOpenAI({
+          baseURL: GATEWAY_URL,
+          apiKey,
+          headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
+          fetch: runIdFetch.fetch,
+        });
+        const result = streamText({
+          model: provider.responses(MODEL),
+          system,
+          messages,
+          abortSignal: request.signal,
+          maxRetries: 0,
+          providerOptions: {
+            openai: {
+              store: false,
+              forceReasoning: true,
+              reasoningEffort: "low",
+              reasoningSummary: "auto",
+              include: ["reasoning.encrypted_content"],
+            },
+          },
+        });
+        return withLovableAiGatewayRunIdHeader(result.toTextStreamResponse(), runIdFetch);
       },
     },
   },
