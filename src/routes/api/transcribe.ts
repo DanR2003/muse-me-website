@@ -25,8 +25,7 @@ export const Route = createFileRoute("/api/transcribe")({
         }
 
         const upstream = new FormData();
-        const ext = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
-        upstream.append("file", audio, `question.${ext}`);
+        upstream.append("file", audio, audio.name || "question.webm");
         upstream.append("model", MODEL);
 
         let res: Response;
