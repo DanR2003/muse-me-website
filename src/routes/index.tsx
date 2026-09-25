@@ -56,6 +56,7 @@ function Index() {
   const [step, setStep] = useState(0);
   const [ready, setReady] = useState(false);
   const done = step >= QUESTIONS.length;
+  const onRetune = () => { stopSpeaking(); setReady(false); setStep(0); };
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -70,17 +71,18 @@ function Index() {
             }}
             onBack={() => setStep((s) => Math.max(0, s - 1))}
           />
-        ) : ready ? (
-          <Guide prefs={prefs} onRetune={() => { stopSpeaking(); setReady(false); setStep(0); }} />
         ) : (
-          <Preparing onReady={() => setReady(true)} prefs={prefs} />
+          <>
+            <Guide prefs={prefs} onRetune={onRetune} onReady={() => setReady(true)} hidden={!ready} />
+            {!ready && <Preparing prefs={prefs} />}
+          </>
         )}
       </div>
     </div>
   );
 }
 
-function Preparing({ onReady, prefs }: { onReady: () => void; prefs: Prefs }) {
+function Preparing({ prefs }: { prefs: Prefs }) {
   // Warm the first image from the browser cache while the story is written.
   useEffect(() => {
     const img = new Image();
