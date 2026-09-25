@@ -31,6 +31,7 @@ export const Route = createFileRoute("/api/transcribe")({
         const upstream = new FormData();
         upstream.append("file", audio, audio.name || "question.webm");
         upstream.append("model", MODEL);
+        upstream.append("prompt", "A museum visitor talking to their audio guide, which is called Musi. They may say \"Musi\" before a question.");
 
         let res: Response;
         try {
