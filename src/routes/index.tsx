@@ -122,8 +122,11 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
   const [thread, setThread] = useState<Msg[]>([]);
   const [asking, setAsking] = useState(false);
   const [listening, setListening] = useState(false);
+  const [srSupported] = useState(() => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition));
+  const [micHint, setMicHint] = useState("");
   const [draft, setDraft] = useState("");
   const abortRef = useRef<AbortController | null>(null);
+  const recRef = useRef<any>(null);
 
   const artPayload = { title: art.title, artist: art.artist, year: art.year, description: art.description };
 
@@ -136,7 +139,7 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
     streamGuide({ mode: "describe", prefs, artwork: artPayload }, setDesc, ac.signal)
       .then((full) => { setLoading(false); setSpeaking(true); speak(full, () => setSpeaking(false)); })
       .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); } });
-    return () => { ac.abort(); stopSpeaking(); };
+    return () => { ac.abort(); stopListening(); stopSpeaking(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx]);
 
@@ -145,22 +148,58 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
     else if (desc) { setSpeaking(true); speak(thread.at(-1)?.content ?? desc, () => setSpeaking(false)); }
   };
 
-  const interrupt = () => {
-    stopSpeaking(); setSpeaking(false); setAsking(true);
+  const stopListening = () => {
+    const rec = recRef.current;
+    recRef.current = null;
+    if (rec) {
+      rec.onresult = null;
+      rec.onend = null;
+      rec.onerror = null;
+      try { rec.stop(); } catch { /* already stopped */ }
+    }
+    setListening(false);
+  };
+
+  const startListening = () => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) return;
+    stopSpeaking(); setSpeaking(false);
+    stopListening();
+    setMicHint("");
     const rec = new SR();
     rec.lang = "en-US";
     rec.interimResults = true;
-    rec.onresult = (e: any) => setDraft(Array.from(e.results).map((r: any) => r[0].transcript).join(""));
+    rec.maxAlternatives = 1;
+    rec.onresult = (e: any) => {
+      let text = "";
+      for (let i = 0; i < e.results.length; i++) text += e.results[i]![0].transcript;
+      setDraft(text);
+      const last = e.results[e.results.length - 1];
+      if (last?.isFinal) { stopListening(); ask(text); }
+    };
+    rec.onerror = (e: any) => {
+      stopListening();
+      if (e?.error === "not-allowed" || e?.error === "service-not-allowed") {
+        setMicHint("Microphone is blocked — allow it in your browser, or type your question instead.");
+      } else if (e?.error === "no-speech") {
+        setMicHint("Didn't catch that — tap the mic and try again, or type.");
+      }
+    };
     rec.onend = () => setListening(false);
+    recRef.current = rec;
     setListening(true);
     rec.start();
   };
 
+  const interrupt = () => {
+    stopSpeaking(); setSpeaking(false); setAsking(true);
+    if (srSupported) startListening();
+  };
+
   const ask = async (question: string) => {
     if (!question.trim()) return;
-    setDraft(""); setAsking(false);
+    stopListening();
+    setDraft(""); setAsking(false); setMicHint("");
     const history: Msg[] = [{ role: "assistant", content: desc }, ...thread];
     const next: Msg[] = [...thread, { role: "user", content: question }, { role: "assistant", content: "" }];
     setThread(next);
@@ -216,22 +255,43 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
               ))}
             </div>
             {asking && (
-              <form onSubmit={(e) => { e.preventDefault(); ask(draft); }} className="mt-4 flex gap-2">
-                <input
-                  autoFocus
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  placeholder={listening ? "Listening…" : "Ask anything about this work"}
-                  className="min-w-0 flex-1 rounded-full bg-background px-4 py-3 text-sm ring-1 ring-border outline-none focus:ring-primary"
-                />
-                <button className="rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground">Ask</button>
-              </form>
+              <>
+                <form onSubmit={(e) => { e.preventDefault(); ask(draft); }} className="mt-4 flex gap-2">
+                  <input
+                    autoFocus
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    placeholder={listening ? "Listening… speak your question" : "Ask anything about this work"}
+                    className="min-w-0 flex-1 rounded-full bg-background px-4 py-3 text-sm ring-1 ring-border outline-none focus:ring-primary"
+                  />
+                  {srSupported && (
+                    <button
+                      type="button"
+                      onClick={() => (listening ? stopListening() : startListening())}
+                      aria-label={listening ? "Stop listening" : "Speak your question"}
+                      className={`grid size-11 shrink-0 place-items-center self-center rounded-full ring-1 transition ${listening ? "bg-primary text-primary-foreground ring-primary" : "bg-background text-foreground ring-border hover:ring-primary"}`}
+                    >
+                      {listening ? (
+                        <span className="text-xs font-bold tracking-tight">■</span>
+                      ) : (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <rect x="9" y="2" width="6" height="12" rx="3" />
+                          <path d="M5 10a7 7 0 0 0 14 0" />
+                          <path d="M12 19v3" />
+                        </svg>
+                      )}
+                    </button>
+                  )}
+                  <button className="rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground">Ask</button>
+                </form>
+                {micHint && <p className="mt-2 text-xs text-muted-foreground">{micHint}</p>}
+              </>
             )}
           </div>
         )}
 
-        <button onClick={interrupt} className="mt-6 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
-          {listening ? "Listening… speak your question" : "Tap to interrupt & ask"}
+        <button onClick={() => (listening ? stopListening() : interrupt())} className="mt-6 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
+          {listening ? "Listening… tap to stop" : srSupported ? "Tap to interrupt & speak" : "Tap to interrupt & ask"}
         </button>
       </section>
 
