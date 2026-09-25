@@ -178,7 +178,8 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
     setTranscribing(true);
     try {
       const fd = new FormData();
-      fd.append("audio", blob, "question.webm");
+      const ext = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
+      fd.append("audio", blob, `question.${ext}`);
       const res = await fetch("/api/transcribe", { method: "POST", body: fd });
       const data = (await res.json()) as { text?: string };
       const text = (data?.text ?? "").trim();

@@ -41,7 +41,10 @@ export const Route = createFileRoute("/api/transcribe")({
         if (!res.ok) {
           const detail = await res.text().catch(() => "");
           console.error("transcribe upstream error", res.status, detail.slice(0, 300));
-          return new Response("Transcription failed", { status: 502 });
+          // Never fail the request: an unusable recording just means "didn't catch that".
+          return new Response(JSON.stringify({ text: "" }), {
+            headers: { "Content-Type": "application/json" },
+          });
         }
 
         const data = (await res.json()) as { text?: string };
