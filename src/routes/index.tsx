@@ -252,7 +252,7 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
 
   const interrupt = () => {
     stopSpeaking(); setSpeaking(false); setAsking(true);
-    if (srSupported) startListening();
+    void startListening();
   };
 
   const ask = async (question: string) => {
@@ -320,13 +320,15 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
                     autoFocus
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
-                    placeholder={listening ? "Listening… speak your question" : "Ask anything about this work"}
+                    placeholder={listening ? "Listening… speak your question" : transcribing ? "Transcribing…" : "Ask anything about this work"}
                     className="min-w-0 flex-1 rounded-full bg-background px-4 py-3 text-sm ring-1 ring-border outline-none focus:ring-primary"
                   />
-                  {srSupported && (
+                  {transcribing ? (
+                    <span className="grid size-11 shrink-0 place-items-center self-center rounded-full bg-background text-xs text-muted-foreground ring-1 ring-border" aria-label="Transcribing">…</span>
+                  ) : (
                     <button
                       type="button"
-                      onClick={() => (listening ? stopListening() : startListening())}
+                      onClick={() => (listening ? finishListening() : void startListening())}
                       aria-label={listening ? "Stop listening" : "Speak your question"}
                       className={`grid size-11 shrink-0 place-items-center self-center rounded-full ring-1 transition ${listening ? "bg-primary text-primary-foreground ring-primary" : "bg-background text-foreground ring-border hover:ring-primary"}`}
                     >
@@ -350,7 +352,7 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
         )}
 
         <button onClick={() => (listening ? stopListening() : interrupt())} className="mt-6 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
-          {listening ? "Listening… tap to stop" : srSupported ? "Tap to interrupt & speak" : "Tap to interrupt & ask"}
+          {listening ? "Listening… tap to stop" : "Tap to interrupt & speak"}
         </button>
       </section>
 
