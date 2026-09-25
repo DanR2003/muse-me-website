@@ -290,8 +290,8 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
           </div>
         )}
 
-        <button onClick={interrupt} className="mt-6 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
-          {listening ? "Listening… speak your question" : "Tap to interrupt & ask"}
+        <button onClick={() => (listening ? stopListening() : interrupt())} className="mt-6 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
+          {listening ? "Listening… tap to stop" : srSupported ? "Tap to interrupt & speak" : "Tap to interrupt & ask"}
         </button>
       </section>
 
