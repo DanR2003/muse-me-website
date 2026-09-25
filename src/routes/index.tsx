@@ -54,7 +54,9 @@ const stopSpeaking = () => typeof window !== "undefined" && window.speechSynthes
 function Index() {
   const [prefs, setPrefs] = useState<Prefs>({});
   const [step, setStep] = useState(0);
+  const [ready, setReady] = useState(false);
   const done = step >= QUESTIONS.length;
+  const onRetune = () => { stopSpeaking(); setReady(false); setStep(0); };
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -70,10 +72,40 @@ function Index() {
             onBack={() => setStep((s) => Math.max(0, s - 1))}
           />
         ) : (
-          <Guide prefs={prefs} onRetune={() => { stopSpeaking(); setStep(0); }} />
+          <>
+            <Guide prefs={prefs} onRetune={onRetune} onReady={() => setReady(true)} hidden={!ready} />
+            {!ready && <Preparing prefs={prefs} />}
+          </>
         )}
       </div>
     </div>
+  );
+}
+
+function Preparing({ prefs }: { prefs: Prefs }) {
+  // Warm the first image from the browser cache while the story is written.
+  useEffect(() => {
+    const img = new Image();
+    img.src = artworks[0]!.image;
+  }, []);
+
+  return (
+    <section className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
+      <div className="flex h-14 items-end gap-1.5" aria-hidden="true">
+        {Array.from({ length: 7 }).map((_, i) => (
+          <span
+            key={i}
+            className="wave-bar h-full w-2 rounded-full bg-primary"
+            style={{ animationDelay: `${i * 0.12}s` }}
+          />
+        ))}
+      </div>
+      <h1 className="mt-10 font-display text-3xl text-balance">Tuning your guide…</h1>
+      <p className="mt-3 max-w-[30ch] text-base text-muted-foreground text-pretty">
+        {prefs.focus ? `Writing your first story — ${prefs.focus.toLowerCase()} first.` : "Writing your first story."}
+      </p>
+      <span className="sr-only" aria-live="polite">Preparing your personal guide.</span>
+    </section>
   );
 }
 
@@ -112,7 +144,7 @@ function Onboarding({ step, prefs, onPick, onBack }: { step: number; prefs: Pref
   );
 }
 
-function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
+function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: () => void; onReady: () => void; hidden: boolean }) {
   const [idx, setIdx] = useState(0);
   const art = artworks[idx]!;
   const [desc, setDesc] = useState("");
@@ -142,11 +174,13 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
     abortRef.current = ac;
     setDesc(""); setThread([]); setError(""); setLoading(true); setAsking(false);
     streamGuide({ mode: "describe", prefs, artwork: artPayload }, setDesc, ac.signal)
-      .then((full) => { setLoading(false); setSpeaking(true); speak(full, () => setSpeaking(false)); })
-      .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); } });
+      .then((full) => { setLoading(false); onReady(); setSpeaking(true); speak(full, () => setSpeaking(false)); })
+      .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); onReady(); } });
     return () => { ac.abort(); stopListening(); stopSpeaking(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx]);
+
+  if (hidden) return null;
 
   const togglePlay = () => {
     if (speaking) { stopSpeaking(); setSpeaking(false); }
