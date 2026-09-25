@@ -150,7 +150,7 @@ const WAKE_WORDS = ["music", "museum", "musing", "moosey"];
 let wakeModelPromise: Promise<any> | null = null;
 function loadWakeModel() {
   wakeModelPromise ??= import("vosk-browser").then((v) =>
-    v.createModel("https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz"),
+    ((v as any).createModel ?? (v as any).default.createModel)("https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz"),
   ).catch((e) => { wakeModelPromise = null; throw e; });
   return wakeModelPromise;
 }
