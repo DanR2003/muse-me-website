@@ -180,7 +180,6 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx]);
 
-  if (hidden) return null;
 
   const togglePlay = () => {
     if (speaking) { stopSpeaking(); setSpeaking(false); }
@@ -308,6 +307,8 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
   };
 
   const upNext = artworks[(idx + 1) % artworks.length]!;
+
+  if (hidden) return null;
 
   return (
     <div className="pb-48">
