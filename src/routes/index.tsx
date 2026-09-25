@@ -122,8 +122,11 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
   const [thread, setThread] = useState<Msg[]>([]);
   const [asking, setAsking] = useState(false);
   const [listening, setListening] = useState(false);
+  const [srSupported] = useState(() => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition));
+  const [micHint, setMicHint] = useState("");
   const [draft, setDraft] = useState("");
   const abortRef = useRef<AbortController | null>(null);
+  const recRef = useRef<any>(null);
 
   const artPayload = { title: art.title, artist: art.artist, year: art.year, description: art.description };
 
