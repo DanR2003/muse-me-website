@@ -144,7 +144,7 @@ function Onboarding({ step, prefs, onPick, onBack }: { step: number; prefs: Pref
   );
 }
 
-function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
+function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: () => void; onReady: () => void; hidden: boolean }) {
   const [idx, setIdx] = useState(0);
   const art = artworks[idx]!;
   const [desc, setDesc] = useState("");
@@ -174,7 +174,7 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
     abortRef.current = ac;
     setDesc(""); setThread([]); setError(""); setLoading(true); setAsking(false);
     streamGuide({ mode: "describe", prefs, artwork: artPayload }, setDesc, ac.signal)
-      .then((full) => { setLoading(false); setSpeaking(true); speak(full, () => setSpeaking(false)); })
+      .then((full) => { setLoading(false); onReady(); setSpeaking(true); speak(full, () => setSpeaking(false)); })
       .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); } });
     return () => { ac.abort(); stopListening(); stopSpeaking(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
