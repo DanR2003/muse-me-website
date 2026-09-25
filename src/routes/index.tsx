@@ -145,7 +145,15 @@ function Onboarding({ step, prefs, onPick, onBack }: { step: number; prefs: Pref
 }
 
 // Matches "Musi" and common mis-hearings (Moosey, Musy, Muzi…), but not "music".
-const WAKE_WORD = /\b(?:mu+s+[iy]e?|moo+s+[iy]e?|mou+s+e?y|mu+z+[iy]e?)\b/i;
+// On-device recogniser only knows real words, so listen for the closest-sounding ones.
+const WAKE_WORDS = ["music", "museum", "musing", "moosey"];
+let wakeModelPromise: Promise<any> | null = null;
+function loadWakeModel() {
+  wakeModelPromise ??= import("vosk-browser").then((v) =>
+    v.createModel("https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz"),
+  ).catch((e) => { wakeModelPromise = null; throw e; });
+  return wakeModelPromise;
+}
 
 function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: () => void; onReady: () => void; hidden: boolean }) {
   const [idx, setIdx] = useState(0);
@@ -168,7 +176,7 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
   const startedAtRef = useRef(0);
   const finishRef = useRef(false);
   const [wakeOn, setWakeOn] = useState(true);
-  const [wakeState, setWakeState] = useState<"off" | "on" | "armed" | "blocked" | "unsupported">("off");
+  const [wakeState, setWakeState] = useState<"off" | "loading" | "on" | "blocked" | "unsupported">("off");
 
   const artPayload = { title: art.title, artist: art.artist, year: art.year, description: art.description };
 
@@ -237,38 +245,9 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
     }
   };
 
-  // ---- Always-on wake word ("Musi") ----
+  // ---- Always-on wake word ("Musi"), recognised on-device: no AI credits ----
   const askRef = useRef<(q: string) => void>(() => {});
-  const armedUntilRef = useRef(0);
-
-  const handleWakeSegment = async (blob: Blob) => {
-    let text = "";
-    try { text = await transcribeText(blob); } catch { return; }
-    if (!text) return;
-    const now = Date.now();
-    if (armedUntilRef.current > now) {
-      armedUntilRef.current = 0;
-      setWakeState("on");
-      askRef.current(text);
-      return;
-    }
-    const m = WAKE_WORD.exec(text);
-    if (!m) return;
-    stopSpeaking(); setSpeaking(false);
-    const rest = text.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, "").trim();
-    if (rest.length > 2) {
-      askRef.current(rest);
-    } else {
-      armedUntilRef.current = now + 8000;
-      setWakeState("armed");
-      setAsking(true);
-      window.setTimeout(() => {
-        if (armedUntilRef.current && armedUntilRef.current <= Date.now()) { armedUntilRef.current = 0; setWakeState("on"); }
-      }, 8100);
-    }
-  };
-  const wakeHandlerRef = useRef(handleWakeSegment);
-  wakeHandlerRef.current = handleWakeSegment;
+  const wakeRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (hidden || !wakeOn) { setWakeState("off"); return; }
@@ -276,54 +255,46 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
     let cancelled = false;
     let stream: MediaStream | null = null;
     let ctx: AudioContext | null = null;
-    let timer: number | null = null;
-    let seg: MediaRecorder | null = null;
+    let node: ScriptProcessorNode | null = null;
+    let recognizer: { remove: () => void; acceptWaveform: (b: AudioBuffer) => void } | null = null;
+    let lastFire = 0;
+    setWakeState("loading");
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
       } catch { if (!cancelled) setWakeState("blocked"); return; }
       if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
-      setWakeState("on");
+      let model;
+      try { model = await loadWakeModel(); } catch { if (!cancelled) setWakeState("unsupported"); return; }
+      if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
       ctx = new AudioContext();
       void ctx.resume().catch(() => {});
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      ctx.createMediaStreamSource(stream).connect(analyser);
-      const buf = new Uint8Array(analyser.fftSize);
-      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m));
-      let segStart = 0, lastLoud = 0;
-      timer = window.setInterval(() => {
-        if (recRef.current) return; // manual mic in use
-        analyser.getByteTimeDomainData(buf);
-        let peak = 0;
-        for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]! - 128));
+      const rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify([...WAKE_WORDS, "[unk]"]));
+      recognizer = rec;
+      const fire = (text: string) => {
+        const words = text.toLowerCase().split(/\s+/);
+        if (!words.some((w) => WAKE_WORDS.includes(w))) return;
         const now = Date.now();
-        if (!seg) {
-          if (peak > 10 && stream) {
-            const chunks: Blob[] = [];
-            const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-            r.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-            r.onstop = () => {
-              const voiced = lastLoud - segStart;
-              const blob = new Blob(chunks, { type: r.mimeType || "audio/webm" });
-              if (!cancelled && voiced > 300 && blob.size > 1500) void wakeHandlerRef.current(blob);
-            };
-            r.start();
-            seg = r; segStart = now; lastLoud = now;
-          }
-          return;
-        }
-        if (peak > 8) lastLoud = now;
-        if (now - lastLoud > 1100 || now - segStart > 15000) {
-          const r = seg; seg = null;
-          try { r.stop(); } catch { /* ignore */ }
-        }
-      }, 100);
+        if (now - lastFire < 2000 || recRef.current) return;
+        lastFire = now;
+        wakeRef.current();
+      };
+      rec.on("result", (m: any) => fire(m?.result?.text ?? ""));
+      rec.on("partialresult", (m: any) => fire(m?.result?.partial ?? ""));
+      const src = ctx.createMediaStreamSource(stream);
+      node = ctx.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = (e) => {
+        if (recRef.current) return; // question mic in use
+        try { rec.acceptWaveform(e.inputBuffer); } catch { /* ignore */ }
+      };
+      src.connect(node);
+      node.connect(ctx.destination);
+      setWakeState("on");
     })();
     return () => {
       cancelled = true;
-      if (timer) window.clearInterval(timer);
-      if (seg && seg.state !== "inactive") { try { seg.stop(); } catch { /* ignore */ } }
+      if (node) node.onaudioprocess = null;
+      try { recognizer?.remove(); } catch { /* ignore */ }
       stream?.getTracks().forEach((t) => t.stop());
       void ctx?.close().catch(() => {});
     };
@@ -408,6 +379,7 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
   };
 
   askRef.current = (q: string) => { void ask(q); };
+  wakeRef.current = () => interrupt();
 
   const upNext = artworks[(idx + 1) % artworks.length]!;
 
@@ -495,9 +467,9 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
         </button>
         <div className="mt-3 flex items-center justify-between gap-3 rounded-full bg-card px-4 py-2.5 ring-1 ring-border">
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className={`size-2 rounded-full ${wakeState === "armed" ? "bg-primary animate-pulse" : wakeState === "on" ? "bg-primary" : "bg-muted-foreground/40"}`} />
-            {wakeState === "armed" ? "I'm listening — ask your question"
-              : wakeState === "on" ? "Mic on — say “Musi” and your question"
+            <span className={`size-2 rounded-full ${wakeState === "loading" ? "bg-primary animate-pulse" : wakeState === "on" ? "bg-primary" : "bg-muted-foreground/40"}`} />
+            {wakeState === "loading" ? "Setting up hands-free listening…"
+              : wakeState === "on" ? "Mic on — say “Musi”, then your question"
               : wakeState === "blocked" ? "Mic blocked — allow it to use “Musi”"
               : wakeState === "unsupported" ? "Hands-free not available in this browser"
               : "Hands-free is off"}
