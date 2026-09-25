@@ -14,8 +14,8 @@ export const Route = createFileRoute("/api/guide")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const apiKey = process.env['LOVABLE_API_KEY'];
-        if (!apiKey) return new Response("AI is not configured", { status: 500 });
+        const apiKey = process.env['OPENAI_API_KEY'];
+        if (!apiKey) return new Response("OpenAI key is not configured", { status: 500 });
         const body = (await request.json()) as Body;
         const p = body.prefs;
         const a = body.artwork;
@@ -36,26 +36,14 @@ Length: "Quick glance" ≈ 50 words, "A good overview" ≈ 100 words, "Deep dive
                 ...(body.history ?? []),
                 { role: "user" as const, content: `I'm interrupting with a question: ${body.question}` },
               ];
-        const provider = createOpenAI({
-          baseURL: "https://ai.gateway.lovable.dev/v1",
-          apiKey,
-          headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
-        });
+        const provider = createOpenAI({ apiKey });
         try {
           const result = streamText({
-            model: provider.responses("openai/gpt-6-astra"),
+            model: provider.responses("gpt-4o-mini"),
             system,
             messages,
             abortSignal: request.signal,
-            providerOptions: {
-              openai: {
-                store: false,
-                forceReasoning: true,
-                reasoningEffort: "low",
-                reasoningSummary: "auto",
-                include: ["reasoning.encrypted_content"],
-              },
-            },
+            providerOptions: { openai: { store: false } },
           });
           return result.toTextStreamResponse();
         } catch (e) {
