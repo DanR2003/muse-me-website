@@ -180,14 +180,39 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
 
   const artPayload = { title: art.title, artist: art.artist, year: art.year, description: art.description };
 
+  // Descriptions are cached per artwork so the rest can be prepared while one plays.
+  const descCacheRef = useRef(new Map<number, Promise<string>>());
+  const cacheKeyRef = useRef("");
+  const fetchDesc = (i: number) => {
+    const key = JSON.stringify(prefs);
+    if (cacheKeyRef.current !== key) { descCacheRef.current.clear(); cacheKeyRef.current = key; }
+    let p = descCacheRef.current.get(i);
+    if (!p) {
+      const a = artworks[i]!;
+      p = streamGuide(
+        { mode: "describe", prefs, artwork: { title: a.title, artist: a.artist, year: a.year, description: a.description } },
+        () => {}, new AbortController().signal,
+      ).catch((e) => { descCacheRef.current.delete(i); throw e; });
+      descCacheRef.current.set(i, p);
+    }
+    return p;
+  };
+
   useEffect(() => {
     abortRef.current?.abort();
     stopSpeaking();
     const ac = new AbortController();
     abortRef.current = ac;
     setDesc(""); setThread([]); setError(""); setLoading(true); setAsking(false);
-    streamGuide({ mode: "describe", prefs, artwork: artPayload }, setDesc, ac.signal)
-      .then((full) => { setLoading(false); onReady(); setSpeaking(true); speak(full, () => setSpeaking(false)); })
+    fetchDesc(idx)
+      .then(async (full) => {
+        if (ac.signal.aborted) return;
+        setDesc(full); setLoading(false); onReady(); setSpeaking(true); speak(full, () => setSpeaking(false));
+        // Prepare the other artworks one at a time in the background.
+        for (let k = 1; k < artworks.length; k++) {
+          try { await fetchDesc((idx + k) % artworks.length); } catch { /* retried when opened */ }
+        }
+      })
       .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); onReady(); } });
     return () => { ac.abort(); stopListening(); stopSpeaking(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
