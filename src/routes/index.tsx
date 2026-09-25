@@ -54,6 +54,7 @@ const stopSpeaking = () => typeof window !== "undefined" && window.speechSynthes
 function Index() {
   const [prefs, setPrefs] = useState<Prefs>({});
   const [step, setStep] = useState(0);
+  const [ready, setReady] = useState(false);
   const done = step >= QUESTIONS.length;
 
   return (
@@ -69,11 +70,40 @@ function Index() {
             }}
             onBack={() => setStep((s) => Math.max(0, s - 1))}
           />
+        ) : ready ? (
+          <Guide prefs={prefs} onRetune={() => { stopSpeaking(); setReady(false); setStep(0); }} />
         ) : (
-          <Guide prefs={prefs} onRetune={() => { stopSpeaking(); setStep(0); }} />
+          <Preparing onReady={() => setReady(true)} prefs={prefs} />
         )}
       </div>
     </div>
+  );
+}
+
+function Preparing({ onReady, prefs }: { onReady: () => void; prefs: Prefs }) {
+  // Warm the first image from the browser cache while the story is written.
+  useEffect(() => {
+    const img = new Image();
+    img.src = artworks[0]!.image;
+  }, []);
+
+  return (
+    <section className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
+      <div className="flex h-14 items-end gap-1.5" aria-hidden="true">
+        {Array.from({ length: 7 }).map((_, i) => (
+          <span
+            key={i}
+            className="wave-bar h-full w-2 rounded-full bg-primary"
+            style={{ animationDelay: `${i * 0.12}s` }}
+          />
+        ))}
+      </div>
+      <h1 className="mt-10 font-display text-3xl text-balance">Tuning your guide…</h1>
+      <p className="mt-3 max-w-[30ch] text-base text-muted-foreground text-pretty">
+        {prefs.focus ? `Writing your first story — ${prefs.focus.toLowerCase()} first.` : "Writing your first story."}
+      </p>
+      <span className="sr-only" aria-live="polite">Preparing your personal guide.</span>
+    </section>
   );
 }
 
