@@ -1,24 +1,270 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { artworks } from "@/lib/artworks";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "Whisper — Personal Museum Audio Guide" },
+      { name: "description", content: "An audio guide that adapts every artwork description to you, and lets you interrupt with questions." },
+      { property: "og:title", content: "Whisper — Personal Museum Audio Guide" },
+      { property: "og:description", content: "Personalized, interactive audio descriptions for museum visitors." },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
+type Prefs = Record<string, string>;
+const QUESTIONS = [
+  { key: "depth", q: "How much depth would you like?", hint: "We'll size each story to match.", options: ["Quick glance", "A good overview", "Deep dive"] },
+  { key: "era", q: "Are you drawn to modern or traditional art?", hint: "It shapes the context we bring in.", options: ["Traditional & old masters", "Modern & contemporary", "Both, surprise me"] },
+  { key: "focus", q: "What pulls you in first?", hint: "Pick the lens for every description.", options: ["Color & light", "The story & history", "Technique & materials", "The artist's life"] },
+  { key: "tone", q: "How should your guide sound?", hint: "", options: ["Warm & conversational", "Scholarly & precise", "Playful & surprising"] },
+  { key: "time", q: "How much time do you have today?", hint: "", options: ["Under 30 minutes", "About an hour", "All afternoon"] },
+];
+
+type Msg = { role: "user" | "assistant"; content: string };
+
+async function streamGuide(body: unknown, onText: (t: string) => void, signal: AbortSignal) {
+  const res = await fetch("/api/guide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+  if (!res.ok || !res.body) throw new Error((await res.text()) || "The guide couldn't respond.");
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let full = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    full += dec.decode(value, { stream: true });
+    onText(full);
+  }
+  return full;
+}
+
+function speak(text: string, onEnd: () => void) {
+  if (typeof window === "undefined" || !window.speechSynthesis) return onEnd();
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 0.97;
+  u.onend = onEnd;
+  u.onerror = onEnd;
+  window.speechSynthesis.speak(u);
+}
+const stopSpeaking = () => typeof window !== "undefined" && window.speechSynthesis?.cancel();
+
 function Index() {
+  const [prefs, setPrefs] = useState<Prefs>({});
+  const [step, setStep] = useState(0);
+  const done = step >= QUESTIONS.length;
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-md">
+        {!done ? (
+          <Onboarding
+            step={step}
+            prefs={prefs}
+            onPick={(k, v) => {
+              setPrefs((p) => ({ ...p, [k]: v }));
+              setTimeout(() => setStep((s) => s + 1), 220);
+            }}
+            onBack={() => setStep((s) => Math.max(0, s - 1))}
+          />
+        ) : (
+          <Guide prefs={prefs} onRetune={() => { stopSpeaking(); setStep(0); }} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Onboarding({ step, prefs, onPick, onBack }: { step: number; prefs: Prefs; onPick: (k: string, v: string) => void; onBack: () => void }) {
+  const q = QUESTIONS[step]!;
+  return (
+    <section key={step} className="settle flex min-h-screen flex-col px-6 pt-14 pb-10">
+      <div className="flex items-center justify-between">
+        <span className="font-display text-xl">Whisper</span>
+        {step > 0 && <button onClick={onBack} className="text-sm text-muted-foreground">← Back</button>}
+      </div>
+      <div className="mt-10 flex gap-1.5">
+        {QUESTIONS.map((_, i) => (
+          <span key={i} className={`h-1 flex-1 rounded-full ${i <= step ? "bg-primary" : "bg-border"}`} />
+        ))}
+      </div>
+      <p className="eyebrow mt-8 text-primary">Question {step + 1} of {QUESTIONS.length}</p>
+      <h1 className="mt-4 max-w-[16ch] font-display text-4xl leading-none text-balance">{q.q}</h1>
+      {q.hint && <p className="mt-4 max-w-[34ch] text-base text-muted-foreground text-pretty">{q.hint}</p>}
+      <div className="mt-8 space-y-3">
+        {q.options.map((o) => {
+          const active = prefs[q.key] === o;
+          return (
+            <button
+              key={o}
+              onClick={() => onPick(q.key, o)}
+              className={`flex w-full items-center justify-between rounded-[22px] p-5 text-left ring-1 transition ${active ? "bg-primary text-primary-foreground ring-primary" : "bg-card ring-border hover:ring-primary"}`}
+            >
+              <span className="text-base font-semibold">{o}</span>
+              <span className={active ? "" : "text-primary"}>→</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
+  const [idx, setIdx] = useState(0);
+  const art = artworks[idx]!;
+  const [desc, setDesc] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [error, setError] = useState("");
+  const [thread, setThread] = useState<Msg[]>([]);
+  const [asking, setAsking] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [draft, setDraft] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+
+  const artPayload = { title: art.title, artist: art.artist, year: art.year, description: art.description };
+
+  useEffect(() => {
+    abortRef.current?.abort();
+    stopSpeaking();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setDesc(""); setThread([]); setError(""); setLoading(true); setAsking(false);
+    streamGuide({ mode: "describe", prefs, artwork: artPayload }, setDesc, ac.signal)
+      .then((full) => { setLoading(false); setSpeaking(true); speak(full, () => setSpeaking(false)); })
+      .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); } });
+    return () => { ac.abort(); stopSpeaking(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idx]);
+
+  const togglePlay = () => {
+    if (speaking) { stopSpeaking(); setSpeaking(false); }
+    else if (desc) { setSpeaking(true); speak(thread.at(-1)?.content ?? desc, () => setSpeaking(false)); }
+  };
+
+  const interrupt = () => {
+    stopSpeaking(); setSpeaking(false); setAsking(true);
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) return;
+    const rec = new SR();
+    rec.lang = "en-US";
+    rec.interimResults = true;
+    rec.onresult = (e: any) => setDraft(Array.from(e.results).map((r: any) => r[0].transcript).join(""));
+    rec.onend = () => setListening(false);
+    setListening(true);
+    rec.start();
+  };
+
+  const ask = async (question: string) => {
+    if (!question.trim()) return;
+    setDraft(""); setAsking(false);
+    const history: Msg[] = [{ role: "assistant", content: desc }, ...thread];
+    const next: Msg[] = [...thread, { role: "user", content: question }, { role: "assistant", content: "" }];
+    setThread(next);
+    const ac = new AbortController();
+    abortRef.current = ac;
+    try {
+      const full = await streamGuide({ mode: "ask", prefs, artwork: artPayload, history, question }, (t) =>
+        setThread((th) => [...th.slice(0, -1), { role: "assistant", content: t }]), ac.signal);
+      setSpeaking(true);
+      speak(full, () => setSpeaking(false));
+    } catch (e: any) { if (!ac.signal.aborted) setError(e.message); }
+  };
+
+  const upNext = artworks[(idx + 1) % artworks.length]!;
+
+  return (
+    <div className="pb-48">
+      <header className="flex items-center justify-between px-6 pt-8">
+        <span className="font-display text-xl">Whisper</span>
+        <button onClick={onRetune} className="text-sm font-semibold text-primary">Retune guide</button>
+      </header>
+
+      <section key={art.id} className="settle px-6 pt-6">
+        <div className="flex items-center justify-between">
+          <p className="eyebrow text-muted-foreground">Now playing · {idx + 1}/{artworks.length}</p>
+          <span className="eyebrow text-primary">Adapted to you</span>
+        </div>
+        <div className="mt-4 rounded-[28px] bg-ink p-3">
+          <img src={art.image} alt={art.title} width={1024} height={1280} className="aspect-[4/5] w-full rounded-[20px] object-cover" />
+        </div>
+        <h2 className="mt-6 max-w-[18ch] font-display text-3xl leading-tight text-balance">{art.title}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{art.artist}, {art.year} · {art.medium}</p>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {Object.values(prefs).map((v) => (
+            <span key={v} className="rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground">{v}</span>
+          ))}
+        </div>
+        <p className="mt-5 min-h-24 max-w-[40ch] text-base leading-relaxed text-pretty">
+          {desc || (loading && <span className="text-muted-foreground">Tuning this story to you…</span>)}
+        </p>
+        {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+
+        {(thread.length > 0 || asking) && (
+          <div className="mt-6 rounded-[24px] bg-card p-5 ring-1 ring-border">
+            <p className="eyebrow text-primary">Your conversation</p>
+            <div className="mt-4 space-y-3">
+              {thread.map((m, i) => (
+                <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                  <p className={`max-w-[30ch] rounded-[16px] px-4 py-2.5 text-sm text-pretty ${m.role === "user" ? "rounded-br-sm bg-accent" : "rounded-bl-sm bg-background ring-1 ring-border"}`}>
+                    {m.content || "…"}
+                  </p>
+                </div>
+              ))}
+            </div>
+            {asking && (
+              <form onSubmit={(e) => { e.preventDefault(); ask(draft); }} className="mt-4 flex gap-2">
+                <input
+                  autoFocus
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  placeholder={listening ? "Listening…" : "Ask anything about this work"}
+                  className="min-w-0 flex-1 rounded-full bg-background px-4 py-3 text-sm ring-1 ring-border outline-none focus:ring-primary"
+                />
+                <button className="rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground">Ask</button>
+              </form>
+            )}
+          </div>
+        )}
+
+        <button onClick={interrupt} className="mt-6 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
+          {listening ? "Listening… speak your question" : "Tap to interrupt & ask"}
+        </button>
+      </section>
+
+      <section className="px-6 pt-10">
+        <p className="eyebrow text-muted-foreground">Up next</p>
+        <button onClick={() => setIdx((i) => (i + 1) % artworks.length)} className="mt-3 flex w-full items-center gap-4 rounded-[20px] bg-card p-3 text-left ring-1 ring-border">
+          <img src={upNext.image} alt="" loading="lazy" width={1024} height={1280} className="size-16 shrink-0 rounded-[14px] object-cover" />
+          <div className="min-w-0">
+            <p className="font-display text-lg leading-tight">{upNext.title}</p>
+            <p className="text-sm text-muted-foreground">{upNext.artist}, {upNext.year}</p>
+          </div>
+          <span className="ml-auto text-lg font-semibold text-primary">→</span>
+        </button>
+      </section>
+
+      <div className="fixed inset-x-0 bottom-0 z-10">
+        <div className="mx-auto max-w-md px-4 pb-4">
+          <div className="flex items-center gap-4 rounded-[24px] bg-ink p-4 text-ink-foreground">
+            <button onClick={togglePlay} aria-label={speaking ? "Pause" : "Play"} className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+              {speaking ? "❙❙" : "▶"}
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">{art.title}</p>
+              <div className="mt-2 flex h-5 items-end gap-[3px]">
+                {Array.from({ length: 14 }).map((_, i) => (
+                  <span key={i} className={`h-full w-[3px] rounded-full bg-primary ${speaking ? "wave-bar" : "scale-y-30 opacity-50"}`} style={{ animationDelay: `${i * 0.08}s` }} />
+                ))}
+              </div>
+            </div>
+            <span className="shrink-0 text-xs opacity-60">{loading ? "Tuning…" : speaking ? "Speaking" : "Paused"}</span>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

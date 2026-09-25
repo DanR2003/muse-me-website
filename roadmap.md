@@ -1,0 +1,4 @@
+- [x] Preference quiz (depth, modern vs traditional, etc.)
+- [x] AI-personalized audio descriptions
+- [x] Interrupt & ask questions
+- [ ] Swap in user's artworks later (waiting on user)
