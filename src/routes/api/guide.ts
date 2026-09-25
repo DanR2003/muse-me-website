@@ -4,7 +4,7 @@ import { streamText } from "ai";
 
 type Body = {
   mode: "describe" | "ask";
-  prefs: Record<string, string>;
+  prefs: { depth: string; era: string; focus: string; tone: string; time: string };
   artwork: { title: string; artist: string; year: string; description: string };
   history?: { role: "user" | "assistant"; content: string }[];
   question?: string;
@@ -14,7 +14,7 @@ export const Route = createFileRoute("/api/guide")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const apiKey = process.env.LOVABLE_API_KEY;
+        const apiKey = process.env['LOVABLE_API_KEY'];
         if (!apiKey) return new Response("AI is not configured", { status: 500 });
         const body = (await request.json()) as Body;
         const p = body.prefs;
