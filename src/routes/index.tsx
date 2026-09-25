@@ -78,7 +78,7 @@ function Index() {
 }
 
 function Onboarding({ step, prefs, onPick, onBack }: { step: number; prefs: Prefs; onPick: (k: string, v: string) => void; onBack: () => void }) {
-  const q = QUESTIONS[step];
+  const q = QUESTIONS[step]!;
   return (
     <section key={step} className="settle flex min-h-screen flex-col px-6 pt-14 pb-10">
       <div className="flex items-center justify-between">
@@ -114,7 +114,7 @@ function Onboarding({ step, prefs, onPick, onBack }: { step: number; prefs: Pref
 
 function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
   const [idx, setIdx] = useState(0);
-  const art = artworks[idx];
+  const art = artworks[idx]!;
   const [desc, setDesc] = useState("");
   const [loading, setLoading] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -174,7 +174,7 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
     } catch (e: any) { if (!ac.signal.aborted) setError(e.message); }
   };
 
-  const upNext = artworks[(idx + 1) % artworks.length];
+  const upNext = artworks[(idx + 1) % artworks.length]!;
 
   return (
     <div className="pb-48">
