@@ -139,7 +139,7 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
     streamGuide({ mode: "describe", prefs, artwork: artPayload }, setDesc, ac.signal)
       .then((full) => { setLoading(false); setSpeaking(true); speak(full, () => setSpeaking(false)); })
       .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); } });
-    return () => { ac.abort(); stopSpeaking(); };
+    return () => { ac.abort(); stopListening(); stopSpeaking(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx]);
 
