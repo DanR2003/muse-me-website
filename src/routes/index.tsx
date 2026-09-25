@@ -102,7 +102,7 @@ function Preparing({ prefs }: { prefs: Prefs }) {
       </div>
       <h1 className="mt-10 font-display text-3xl text-balance">Tuning your guide…</h1>
       <p className="mt-3 max-w-[30ch] text-base text-muted-foreground text-pretty">
-        {prefs.focus ? `Writing your first story — ${prefs.focus.toLowerCase()} first.` : "Writing your first story."}
+        {prefs["focus"] ? `Writing your first story — ${prefs["focus"].toLowerCase()} first.` : "Writing your first story."}
       </p>
       <span className="sr-only" aria-live="polite">Preparing your personal guide.</span>
     </section>
@@ -180,7 +180,6 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx]);
 
-  if (hidden) return null;
 
   const togglePlay = () => {
     if (speaking) { stopSpeaking(); setSpeaking(false); }
@@ -308,6 +307,8 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
   };
 
   const upNext = artworks[(idx + 1) % artworks.length]!;
+
+  if (hidden) return null;
 
   return (
     <div className="pb-48">
