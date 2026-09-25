@@ -18,10 +18,14 @@ export const Route = createFileRoute("/api/transcribe")({
         }
         const audio = form.get("audio");
         if (!(audio instanceof File) || audio.size === 0) {
-          return new Response("No audio received", { status: 400 });
+          return new Response(JSON.stringify({ text: "" }), {
+            headers: { "Content-Type": "application/json" },
+          });
         }
         if (audio.size > 10 * 1024 * 1024) {
-          return new Response("Recording too long", { status: 413 });
+          return new Response(JSON.stringify({ text: "" }), {
+            headers: { "Content-Type": "application/json" },
+          });
         }
 
         const upstream = new FormData();
@@ -36,7 +40,9 @@ export const Route = createFileRoute("/api/transcribe")({
             body: upstream,
           });
         } catch {
-          return new Response("Transcription service unreachable", { status: 502 });
+          return new Response(JSON.stringify({ text: "" }), {
+            headers: { "Content-Type": "application/json" },
+          });
         }
         if (!res.ok) {
           const detail = await res.text().catch(() => "");
