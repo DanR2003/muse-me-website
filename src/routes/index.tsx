@@ -198,7 +198,8 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
 
   const ask = async (question: string) => {
     if (!question.trim()) return;
-    setDraft(""); setAsking(false);
+    stopListening();
+    setDraft(""); setAsking(false); setMicHint("");
     const history: Msg[] = [{ role: "assistant", content: desc }, ...thread];
     const next: Msg[] = [...thread, { role: "user", content: question }, { role: "assistant", content: "" }];
     setThread(next);
