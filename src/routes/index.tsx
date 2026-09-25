@@ -144,6 +144,9 @@ function Onboarding({ step, prefs, onPick, onBack }: { step: number; prefs: Pref
   );
 }
 
+// Matches "Musi" and common mis-hearings (Moosey, Musy, Muzi…), but not "music".
+const WAKE_WORD = /\b(?:mu+s+[iy]e?|moo+s+[iy]e?|mou+s+e?y|mu+z+[iy]e?)\b/i;
+
 function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: () => void; onReady: () => void; hidden: boolean }) {
   const [idx, setIdx] = useState(0);
   const art = artworks[idx]!;
@@ -404,6 +407,8 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
     } catch (e: any) { if (!ac.signal.aborted) setError(e.message); }
   };
 
+  askRef.current = (q: string) => { void ask(q); };
+
   const upNext = artworks[(idx + 1) % artworks.length]!;
 
   if (hidden) return null;
@@ -488,6 +493,19 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
         <button onClick={() => (listening ? finishListening() : interrupt())} className="mt-6 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
           {listening ? "Listening… tap to stop" : "Tap to interrupt & speak"}
         </button>
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-full bg-card px-4 py-2.5 ring-1 ring-border">
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className={`size-2 rounded-full ${wakeState === "armed" ? "bg-primary animate-pulse" : wakeState === "on" ? "bg-primary" : "bg-muted-foreground/40"}`} />
+            {wakeState === "armed" ? "I'm listening — ask your question"
+              : wakeState === "on" ? "Mic on — say “Musi” and your question"
+              : wakeState === "blocked" ? "Mic blocked — allow it to use “Musi”"
+              : wakeState === "unsupported" ? "Hands-free not available in this browser"
+              : "Hands-free is off"}
+          </span>
+          <button onClick={() => setWakeOn((v) => !v)} className="shrink-0 text-xs font-semibold text-primary">
+            {wakeOn ? "Turn off" : "Turn on"}
+          </button>
+        </div>
       </section>
 
       <section className="px-6 pt-10">
