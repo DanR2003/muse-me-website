@@ -255,16 +255,37 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
               ))}
             </div>
             {asking && (
-              <form onSubmit={(e) => { e.preventDefault(); ask(draft); }} className="mt-4 flex gap-2">
-                <input
-                  autoFocus
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  placeholder={listening ? "Listening…" : "Ask anything about this work"}
-                  className="min-w-0 flex-1 rounded-full bg-background px-4 py-3 text-sm ring-1 ring-border outline-none focus:ring-primary"
-                />
-                <button className="rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground">Ask</button>
-              </form>
+              <>
+                <form onSubmit={(e) => { e.preventDefault(); ask(draft); }} className="mt-4 flex gap-2">
+                  <input
+                    autoFocus
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    placeholder={listening ? "Listening… speak your question" : "Ask anything about this work"}
+                    className="min-w-0 flex-1 rounded-full bg-background px-4 py-3 text-sm ring-1 ring-border outline-none focus:ring-primary"
+                  />
+                  {srSupported && (
+                    <button
+                      type="button"
+                      onClick={() => (listening ? stopListening() : startListening())}
+                      aria-label={listening ? "Stop listening" : "Speak your question"}
+                      className={`grid size-11 shrink-0 place-items-center self-center rounded-full ring-1 transition ${listening ? "bg-primary text-primary-foreground ring-primary" : "bg-background text-foreground ring-border hover:ring-primary"}`}
+                    >
+                      {listening ? (
+                        <span className="text-xs font-bold tracking-tight">■</span>
+                      ) : (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <rect x="9" y="2" width="6" height="12" rx="3" />
+                          <path d="M5 10a7 7 0 0 0 14 0" />
+                          <path d="M12 19v3" />
+                        </svg>
+                      )}
+                    </button>
+                  )}
+                  <button className="rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground">Ask</button>
+                </form>
+                {micHint && <p className="mt-2 text-xs text-muted-foreground">{micHint}</p>}
+              </>
             )}
           </div>
         )}
