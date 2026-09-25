@@ -1,0 +1,51 @@
+import { createFileRoute } from "@tanstack/react-router";
+
+const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/audio/transcriptions";
+const MODEL = "openai/gpt-4o-mini-transcribe";
+
+export const Route = createFileRoute("/api/transcribe")({
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        const apiKey = process.env["LOVABLE_API_KEY"];
+        if (!apiKey) return new Response("AI is not configured", { status: 500 });
+
+        let form: FormData;
+        try {
+          form = await request.formData();
+        } catch {
+          return new Response("Invalid request", { status: 400 });
+        }
+        const audio = form.get("audio");
+        if (!(audio instanceof File) || audio.size === 0) {
+          return new Response("No audio received", { status: 400 });
+        }
+        if (audio.size > 10 * 1024 * 1024) {
+          return new Response("Recording too long", { status: 413 });
+        }
+
+        const upstream = new FormData();
+        const ext = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
+        upstream.append("file", audio, `question.${ext}`);
+        upstream.append("model", MODEL);
+
+        let res: Response;
+        try {
+          res = await fetch(GATEWAY_URL, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${apiKey}` },
+            body: upstream,
+          });
+        } catch {
+          return new Response("Transcription service unreachable", { status: 502 });
+        }
+        if (!res.ok) return new Response("Transcription failed", { status: 502 });
+
+        const data = (await res.json()) as { text?: string };
+        return new Response(JSON.stringify({ text: (data.text ?? "").trim() }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    },
+  },
+});

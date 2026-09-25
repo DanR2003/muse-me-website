@@ -122,11 +122,16 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
   const [thread, setThread] = useState<Msg[]>([]);
   const [asking, setAsking] = useState(false);
   const [listening, setListening] = useState(false);
-  const [srSupported] = useState(() => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition));
+  const [transcribing, setTranscribing] = useState(false);
   const [micHint, setMicHint] = useState("");
   const [draft, setDraft] = useState("");
   const abortRef = useRef<AbortController | null>(null);
-  const recRef = useRef<any>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const recRef = useRef<MediaRecorder | null>(null);
+  const ctxRef = useRef<AudioContext | null>(null);
+  const silenceRef = useRef<number | null>(null);
+  const startedAtRef = useRef(0);
+  const finishRef = useRef(false);
 
   const artPayload = { title: art.title, artist: art.artist, year: art.year, description: art.description };
 
