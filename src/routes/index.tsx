@@ -175,10 +175,12 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
     setDesc(""); setThread([]); setError(""); setLoading(true); setAsking(false);
     streamGuide({ mode: "describe", prefs, artwork: artPayload }, setDesc, ac.signal)
       .then((full) => { setLoading(false); onReady(); setSpeaking(true); speak(full, () => setSpeaking(false)); })
-      .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); } });
+      .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); onReady(); } });
     return () => { ac.abort(); stopListening(); stopSpeaking(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx]);
+
+  if (hidden) return null;
 
   const togglePlay = () => {
     if (speaking) { stopSpeaking(); setSpeaking(false); }
