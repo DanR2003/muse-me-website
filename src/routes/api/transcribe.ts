@@ -39,7 +39,11 @@ export const Route = createFileRoute("/api/transcribe")({
         } catch {
           return new Response("Transcription service unreachable", { status: 502 });
         }
-        if (!res.ok) return new Response("Transcription failed", { status: 502 });
+        if (!res.ok) {
+          const detail = await res.text().catch(() => "");
+          console.error("transcribe upstream error", res.status, detail.slice(0, 300));
+          return new Response("Transcription failed", { status: 502 });
+        }
 
         const data = (await res.json()) as { text?: string };
         return new Response(JSON.stringify({ text: (data.text ?? "").trim() }), {
