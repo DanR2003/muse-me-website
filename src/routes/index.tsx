@@ -148,17 +148,52 @@ function Guide({ prefs, onRetune }: { prefs: Prefs; onRetune: () => void }) {
     else if (desc) { setSpeaking(true); speak(thread.at(-1)?.content ?? desc, () => setSpeaking(false)); }
   };
 
-  const interrupt = () => {
-    stopSpeaking(); setSpeaking(false); setAsking(true);
+  const stopListening = () => {
+    const rec = recRef.current;
+    recRef.current = null;
+    if (rec) {
+      rec.onresult = null;
+      rec.onend = null;
+      rec.onerror = null;
+      try { rec.stop(); } catch { /* already stopped */ }
+    }
+    setListening(false);
+  };
+
+  const startListening = () => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) return;
+    stopSpeaking(); setSpeaking(false);
+    stopListening();
+    setMicHint("");
     const rec = new SR();
     rec.lang = "en-US";
     rec.interimResults = true;
-    rec.onresult = (e: any) => setDraft(Array.from(e.results).map((r: any) => r[0].transcript).join(""));
+    rec.maxAlternatives = 1;
+    rec.onresult = (e: any) => {
+      let text = "";
+      for (let i = 0; i < e.results.length; i++) text += e.results[i]![0].transcript;
+      setDraft(text);
+      const last = e.results[e.results.length - 1];
+      if (last?.isFinal) { stopListening(); ask(text); }
+    };
+    rec.onerror = (e: any) => {
+      stopListening();
+      if (e?.error === "not-allowed" || e?.error === "service-not-allowed") {
+        setMicHint("Microphone is blocked — allow it in your browser, or type your question instead.");
+      } else if (e?.error === "no-speech") {
+        setMicHint("Didn't catch that — tap the mic and try again, or type.");
+      }
+    };
     rec.onend = () => setListening(false);
+    recRef.current = rec;
     setListening(true);
     rec.start();
+  };
+
+  const interrupt = () => {
+    stopSpeaking(); setSpeaking(false); setAsking(true);
+    if (srSupported) startListening();
   };
 
   const ask = async (question: string) => {
