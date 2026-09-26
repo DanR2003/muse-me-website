@@ -40,16 +40,49 @@ async function streamGuide(body: unknown, onText: (t: string) => void, signal: A
   return full;
 }
 
-function speak(text: string, onEnd: () => void) {
-  if (typeof window === "undefined" || !window.speechSynthesis) return onEnd();
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.rate = 0.97;
-  u.onend = onEnd;
-  u.onerror = onEnd;
-  window.speechSynthesis.speak(u);
+// Gemini TTS playback. Audio is cached per text so replays don't re-bill.
+const audioCache = new Map<string, Promise<string>>();
+let currentAudio: HTMLAudioElement | null = null;
+
+function fetchVoice(text: string): Promise<string> {
+  let p = audioCache.get(text);
+  if (!p) {
+    p = fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    }).then(async (res) => {
+      if (!res.ok) throw new Error((await res.text()) || "The voice couldn't respond.");
+      return URL.createObjectURL(await res.blob());
+    });
+    p.catch(() => audioCache.delete(text));
+    audioCache.set(text, p);
+  }
+  return p;
 }
-const stopSpeaking = () => typeof window !== "undefined" && window.speechSynthesis?.cancel();
+
+function speak(text: string, onEnd: () => void) {
+  stopSpeaking();
+  fetchVoice(text)
+    .then((url) => {
+      const a = new Audio(url);
+      currentAudio = a;
+      a.onended = () => { if (currentAudio === a) currentAudio = null; onEnd(); };
+      a.onerror = () => { if (currentAudio === a) currentAudio = null; onEnd(); };
+      void a.play().catch(onEnd);
+    })
+    .catch(onEnd);
+}
+
+function stopSpeaking() {
+  if (currentAudio) {
+    const a = currentAudio;
+    currentAudio = null;
+    a.onended = null;
+    a.onerror = null;
+    a.pause();
+  }
+}
 
 function Index() {
   const [prefs, setPrefs] = useState<Prefs>({});
