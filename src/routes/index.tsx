@@ -426,7 +426,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
   const wakeRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-     if (hidden || intro !== 0 || !wakeOn) { setWakeState("off"); return; }
+     if (hidden || intro !== 0 || !wakeOn || stop.kind !== "generated") { setWakeState("off"); return; }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setWakeState("unsupported"); return; }
     let cancelled = false;
     let stream: MediaStream | null = null;
@@ -667,7 +667,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
         <button onClick={() => (listening ? finishListening() : interrupt())} className="mt-6 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
           {listening ? "Listening… tap to stop" : "Tap to interrupt & speak"}
         </button>
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-full bg-card px-4 py-2.5 ring-1 ring-border">
+        {stop.kind === "generated" && <div className="mt-3 flex items-center justify-between gap-3 rounded-full bg-card px-4 py-2.5 ring-1 ring-border">
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className={`size-2 rounded-full ${wakeState === "loading" ? "bg-primary animate-pulse" : wakeState === "on" ? "bg-primary" : "bg-muted-foreground/40"}`} />
             {wakeState === "loading" ? "Setting up hands-free listening…"
@@ -679,7 +679,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
           <button onClick={() => setWakeOn((v) => !v)} className="shrink-0 text-xs font-semibold text-primary">
             {wakeOn ? "Turn off" : "Turn on"}
           </button>
-        </div>
+        </div>}
       </section>
 
       <section className="px-6 pt-10">
