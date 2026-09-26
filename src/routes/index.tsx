@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { artworks } from "@/lib/artworks";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -109,7 +110,7 @@ function Index() {
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-md">
         {finished ? (
-          <Survey tour={finished} onRestart={() => { setFinished(null); setReady(false); setStep(0); }} />
+          <Survey tour={finished} prefs={prefs} onRestart={() => { setFinished(null); setReady(false); setStep(0); }} />
         ) : !done ? (
           <Onboarding
             step={step}
@@ -139,16 +140,22 @@ const SURVEY = [
   { id: "again", q: "Which format would you visit again if you could?" },
 ];
 
-function Survey({ tour, onRestart }: { tour: Stop[]; onRestart: () => void }) {
+function Survey({ tour, prefs, onRestart }: { tour: Stop[]; prefs: Prefs; onRestart: () => void }) {
   const [answers, setAnswers] = useState<Record<string, "first" | "second">>({});
   const [sent, setSent] = useState(false);
   const firstKind = tour[0]!.kind;
   const all = SURVEY.every((s) => answers[s.id]);
-  const submit = () => {
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState("");
+  const submit = async () => {
     const kindOf = (v: "first" | "second") => (v === "first" ? firstKind : firstKind === "static" ? "generated" : "static");
     const result = { firstExhibition: firstKind, artworks: tour.map((s) => ({ title: s.art.title, kind: s.kind })), answers: Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, { choice: v, format: kindOf(v) }])) };
     console.log("Whisper survey result", result);
     try { const prev = JSON.parse(localStorage.getItem("whisper-survey") ?? "[]"); localStorage.setItem("whisper-survey", JSON.stringify([...prev, { at: new Date().toISOString(), ...result }])); } catch { /* ignore */ }
+    setSaving(true); setSaveErr("");
+    const { error } = await supabase.from("survey_responses").insert({ first_exhibition: firstKind, artworks: result.artworks, answers: result.answers, preferences: prefs });
+    setSaving(false);
+    if (error) { setSaveErr("Couldn't send your answers — please try again."); return; }
     setSent(true);
   };
   if (sent) return (
@@ -177,7 +184,8 @@ function Survey({ tour, onRestart }: { tour: Stop[]; onRestart: () => void }) {
           </div>
         ))}
       </div>
-      <button disabled={!all} onClick={submit} className="mt-10 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground disabled:opacity-40">Send answers</button>
+      <button disabled={!all || saving} onClick={() => void submit()} className="mt-10 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground disabled:opacity-40">{saving ? "Sending…" : "Send answers"}</button>
+      {saveErr && <p className="mt-3 text-center text-sm text-destructive">{saveErr}</p>}
     </section>
   );
 }
