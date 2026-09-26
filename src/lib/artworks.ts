@@ -3,6 +3,11 @@ import waterLilies from "@/assets/art-water-lilies.jpg";
 import littleDancer from "@/assets/art-little-dancer.jpg";
 import ginevra from "@/assets/art-ginevra.jpg";
 import austin from "@/assets/art-austin.jpg";
+import guernicaAsset from "@/assets/art-guernica.jpg.asset.json";
+import sonOfManAsset from "@/assets/art-son-of-man.jpg.asset.json";
+import number1AAsset from "@/assets/art-number-1a.jpg.asset.json";
+import marilynDiptychAsset from "@/assets/art-marilyn-diptych.jpg.asset.json";
+import whaamAsset from "@/assets/art-whaam.jpg.asset.json";
 
 export type Artwork = {
   id: string;
@@ -64,5 +69,50 @@ export const artworks: Artwork[] = [
     image: austin,
     description:
       "Austin is the culmination of Ellsworth Kelly’s seven-decade career. It is the only building he ever designed, though his painting and sculpture were always integrally connected to architecture and space. In Austin, Kelly developed a structure in tandem with multiple artistic elements to create a unified aesthetic statement and an immersive environment. Though it has multiple components, each with their own history within his body of work, Kelly conceived Austin as an unchanging, holistic and integrated single work of art. In simplest terms, Austin is a place to experience the artist’s color, form and light and the harmonious beauty they create together.\nBecause its interior light–defined by three striking stained glass windows–slowly but constantly changes with the intensity and angle of the sun, Austin is also a time-based work, one intimately attuned to nature. Kelly himself was constantly inspired by the natural world and was deeply aware of how perception can transform ordinary things into extraordinary–even spiritual–experiences, if we open ourselves to that possibility.",
+  },
+  {
+    id: "guernica",
+    title: "Guernica",
+    artist: "Pablo Picasso",
+    year: "1937",
+    medium: "Oil on canvas",
+    image: guernicaAsset.url,
+    description: "Picasso created Guernica in response to the bombing of the Basque town of Guernica during the Spanish Civil War. Rather than showing the event realistically, he fragments people and animals into sharp, distorted forms. The limited black, white, and grey palette gives the painting the visual intensity of a newspaper photograph. Screaming figures, broken bodies, and chaotic movement turn the work into a broader image of violence, suffering, and the destruction caused by war.",
+  },
+  {
+    id: "the-son-of-man",
+    title: "The Son of Man",
+    artist: "René Magritte",
+    year: "1964",
+    medium: "Oil on canvas",
+    image: sonOfManAsset.url,
+    description: "A man in a dark coat and bowler hat stands in front of a low wall overlooking the sea. His face, however, is almost entirely hidden by a floating green apple. Magritte takes familiar objects and places them in impossible situations, creating a tension between what is visible and what remains concealed. The painting reflects his interest in perception and the idea that even ordinary appearances can contain something mysterious or inaccessible.",
+  },
+  {
+    id: "number-1a-1948",
+    title: "Number 1A, 1948",
+    artist: "Jackson Pollock",
+    year: "1948",
+    medium: "Oil and enamel paint on canvas",
+    image: number1AAsset.url,
+    description: "Pollock created this work by placing the canvas on the floor and pouring, dripping, and splashing paint across its surface. Instead of using traditional brushstrokes to depict recognizable objects, he turned the act of painting itself into the subject. Layers of lines overlap without a clear centre or hierarchy, recording the movement of the artist's body around the canvas. The work became closely associated with Abstract Expressionism and the development of so-called “action painting.”",
+  },
+  {
+    id: "marilyn-diptych",
+    title: "Marilyn Diptych",
+    artist: "Andy Warhol",
+    year: "1962",
+    medium: "Silkscreen ink and acrylic paint on canvas",
+    image: marilynDiptychAsset.url,
+    description: "Warhol repeats the same publicity photograph of Marilyn Monroe fifty times across two large panels. On one side, the image appears in intense artificial colours; on the other, it gradually fades into black and white. By using repetition and a commercial printing technique, Warhol connects celebrity culture with mass production. The work was created shortly after Monroe's death, giving the repeated image a double meaning: both an endlessly reproduced media icon and a reminder of mortality.",
+  },
+  {
+    id: "whaam",
+    title: "Whaam!",
+    artist: "Roy Lichtenstein",
+    year: "1963",
+    medium: "Acrylic and oil paint on canvas",
+    image: whaamAsset.url,
+    description: "Inspired by imagery from American war comics, Whaam! depicts a fighter aircraft firing a missile at an enemy plane as a large explosion fills the second panel. Lichtenstein enlarged the visual language of inexpensive comic books, including thick outlines, flat colours, speech bubbles, and printed-looking dots. By transforming a disposable popular image into a monumental painting, he challenged traditional distinctions between fine art, advertising, comics, and mass culture.",
   },
 ];
