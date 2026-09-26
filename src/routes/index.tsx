@@ -241,9 +241,9 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
       .then(async (full) => {
         if (ac.signal.aborted) return;
         setDesc(full); setLoading(false); onReady(); setSpeaking(true); speak(full, () => setSpeaking(false));
-        // Prepare the other artworks one at a time in the background.
+        // Prepare the other artworks one at a time in the background, voice included.
         for (let k = 1; k < artworks.length; k++) {
-          try { await fetchDesc((idx + k) % artworks.length); } catch { /* retried when opened */ }
+          try { const t = await fetchDesc((idx + k) % artworks.length); void fetchVoice(t).catch(() => {}); } catch { /* retried when opened */ }
         }
       })
       .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); onReady(); } });
