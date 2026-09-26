@@ -47,6 +47,7 @@ async function streamGuide(body: unknown, onText: (t: string) => void, signal: A
 // Gemini TTS playback. Audio is cached per text so replays don't re-bill.
 const audioCache = new Map<string, Promise<string>>();
 let currentAudio: HTMLAudioElement | null = null;
+let playbackToken = 0;
 
 function fetchVoice(text: string): Promise<string> {
   let p = audioCache.get(text);
@@ -67,8 +68,10 @@ function fetchVoice(text: string): Promise<string> {
 
 function speak(text: string, onEnd: () => void) {
   stopSpeaking();
+  const token = playbackToken;
   fetchVoice(text)
     .then((url) => {
+      if (token !== playbackToken) return;
       const a = new Audio(url);
       currentAudio = a;
       a.onended = () => { if (currentAudio === a) currentAudio = null; onEnd(); };
@@ -79,6 +82,7 @@ function speak(text: string, onEnd: () => void) {
 }
 
 function stopSpeaking() {
+  playbackToken++;
   if (currentAudio) {
     const a = currentAudio;
     currentAudio = null;
@@ -222,7 +226,8 @@ function Preparing({ prefs }: { prefs: Prefs }) {
 
 function ExhibitionIntro({ number, stops, onEnter }: { number: 1 | 2; stops: Stop[]; onEnter: () => void }) {
   return (
-    <section className={`settle flex min-h-screen flex-col px-6 pb-10 pt-8 ${number === 2 ? "bg-ink text-ink-foreground" : "bg-background text-foreground"}`}>
+    <section className={`fixed inset-0 z-20 overflow-y-auto ${number === 2 ? "bg-ink text-ink-foreground" : "bg-background text-foreground"}`}>
+      <div className="settle mx-auto flex min-h-screen max-w-md flex-col px-6 pb-10 pt-8">
       <span className="font-display text-xl">Whisper</span>
       <div className="mt-12 flex items-center gap-3">
         <span className={`eyebrow ${number === 2 ? "text-primary" : "text-muted-foreground"}`}>Your visit</span>
@@ -245,6 +250,7 @@ function ExhibitionIntro({ number, stops, onEnter }: { number: 1 | 2; stops: Sto
         <Button onClick={onEnter} className="h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90">
           {number === 1 ? "Enter Exhibition 1" : "Enter Exhibition 2"} <span aria-hidden="true">→</span>
         </Button>
+      </div>
       </div>
     </section>
   );
@@ -680,15 +686,17 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
         {!upNext ? (
           <button onClick={() => onFinish(tour)} className="w-full rounded-full bg-ink py-3.5 text-sm font-semibold text-ink-foreground">Finish visit &amp; take quick survey</button>
         ) : (<>
-        <p className="eyebrow text-muted-foreground">{idx === 2 ? "Next exhibition" : "Up next"}</p>
-         <button onClick={advance} className="mt-3 flex w-full items-center gap-4 rounded-[20px] bg-card p-3 text-left ring-1 ring-border">
+         <p className="eyebrow text-muted-foreground">{idx === 2 ? "Coming up" : "Up next"}</p>
+         {idx === 2 ? (
+           <Button onClick={advance} className="mt-3 h-12 w-full rounded-full bg-ink text-ink-foreground hover:bg-ink/90">Continue to Exhibition 2 <span aria-hidden="true">→</span></Button>
+         ) : <button onClick={advance} className="mt-3 flex w-full items-center gap-4 rounded-[20px] bg-card p-3 text-left ring-1 ring-border">
           <img src={upNext.image} alt="" loading="lazy" width={1024} height={1280} className="size-16 shrink-0 rounded-[14px] object-cover" />
           <div className="min-w-0">
             <p className="font-display text-lg leading-tight">{upNext.title}</p>
             <p className="text-sm text-muted-foreground">{upNext.artist}, {upNext.year}</p>
           </div>
           <span className="ml-auto text-lg font-semibold text-primary">→</span>
-        </button>
+         </button>}
         </>)}
       </section>
 
