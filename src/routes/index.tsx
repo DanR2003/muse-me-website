@@ -84,17 +84,33 @@ function stopSpeaking() {
   }
 }
 
+type Stop = { art: (typeof artworks)[number]; kind: "static" | "generated" };
+function shuffle<T>(a: T[]): T[] { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j]!, b[i]!]; } return b; }
+// 3 curator (static) + 3 personalized (generated) stops, drawn at random; exhibition order also random.
+function buildTour(): Stop[] {
+  const pool = shuffle(artworks);
+  const statics = pool.slice(0, 3);
+  let gens = pool.slice(3, 6);
+  if (gens.length < 3) gens = [...gens, ...shuffle(statics).slice(0, 3 - gens.length)];
+  const a = statics.map((art) => ({ art, kind: "static" as const }));
+  const b = gens.map((art) => ({ art, kind: "generated" as const }));
+  return Math.random() < 0.5 ? [...a, ...b] : [...b, ...a];
+}
+
 function Index() {
   const [prefs, setPrefs] = useState<Prefs>({});
   const [step, setStep] = useState(0);
   const [ready, setReady] = useState(false);
+  const [finished, setFinished] = useState<Stop[] | null>(null);
   const done = step >= QUESTIONS.length;
   const onRetune = () => { stopSpeaking(); setReady(false); setStep(0); };
 
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-md">
-        {!done ? (
+        {finished ? (
+          <Survey tour={finished} onRestart={() => { setFinished(null); setReady(false); setStep(0); }} />
+        ) : !done ? (
           <Onboarding
             step={step}
             prefs={prefs}
@@ -106,12 +122,63 @@ function Index() {
           />
         ) : (
           <>
-            <Guide prefs={prefs} onRetune={onRetune} onReady={() => setReady(true)} hidden={!ready} />
+            <Guide prefs={prefs} onRetune={onRetune} onFinish={(t) => { stopSpeaking(); setFinished(t); }} onReady={() => setReady(true)} hidden={!ready} />
             {!ready && <Preparing prefs={prefs} />}
           </>
         )}
       </div>
     </div>
+  );
+}
+
+const SURVEY = [
+  { id: "better", q: "Which exhibition was better overall?" },
+  { id: "recommend", q: "Which would you recommend to a friend?" },
+  { id: "remembered", q: "Which one do you remember more?" },
+  { id: "interesting", q: "Which one felt more interesting?" },
+  { id: "again", q: "Which format would you visit again if you could?" },
+];
+
+function Survey({ tour, onRestart }: { tour: Stop[]; onRestart: () => void }) {
+  const [answers, setAnswers] = useState<Record<string, "first" | "second">>({});
+  const [sent, setSent] = useState(false);
+  const firstKind = tour[0]!.kind;
+  const all = SURVEY.every((s) => answers[s.id]);
+  const submit = () => {
+    const kindOf = (v: "first" | "second") => (v === "first" ? firstKind : firstKind === "static" ? "generated" : "static");
+    const result = { firstExhibition: firstKind, artworks: tour.map((s) => ({ title: s.art.title, kind: s.kind })), answers: Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, { choice: v, format: kindOf(v) }])) };
+    console.log("Whisper survey result", result);
+    try { const prev = JSON.parse(localStorage.getItem("whisper-survey") ?? "[]"); localStorage.setItem("whisper-survey", JSON.stringify([...prev, { at: new Date().toISOString(), ...result }])); } catch { /* ignore */ }
+    setSent(true);
+  };
+  if (sent) return (
+    <section className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
+      <h1 className="font-display text-3xl">Thank you!</h1>
+      <p className="mt-3 max-w-[32ch] text-muted-foreground">Your answers help us shape the guide.</p>
+      <button onClick={onRestart} className="mt-8 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">Start a new visit</button>
+    </section>
+  );
+  return (
+    <section className="px-6 py-10">
+      <p className="eyebrow text-primary">Quick survey</p>
+      <h1 className="mt-2 font-display text-3xl leading-tight">You visited two exhibitions</h1>
+      <p className="mt-2 text-sm text-muted-foreground">Exhibition 1: {tour.slice(0, 3).map((s) => s.art.title).join(", ")}.<br />Exhibition 2: {tour.slice(3).map((s) => s.art.title).join(", ")}.</p>
+      <div className="mt-8 space-y-6">
+        {SURVEY.map((s) => (
+          <div key={s.id}>
+            <p className="font-semibold">{s.q}</p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {(["first", "second"] as const).map((v) => (
+                <button key={v} onClick={() => setAnswers((a) => ({ ...a, [s.id]: v }))} className={`rounded-full py-3 text-sm font-semibold ring-1 transition ${answers[s.id] === v ? "bg-primary text-primary-foreground ring-primary" : "bg-card ring-border"}`}>
+                  {v === "first" ? "Exhibition 1" : "Exhibition 2"}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <button disabled={!all} onClick={submit} className="mt-10 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground disabled:opacity-40">Send answers</button>
+    </section>
   );
 }
 
@@ -188,9 +255,11 @@ function loadWakeModel() {
   return wakeModelPromise;
 }
 
-function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: () => void; onReady: () => void; hidden: boolean }) {
+function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; onRetune: () => void; onReady: () => void; hidden: boolean; onFinish: (t: Stop[]) => void }) {
   const [idx, setIdx] = useState(0);
-  const art = artworks[idx]!;
+  const [tour] = useState(buildTour);
+  const stop = tour[idx]!;
+  const art = stop.art;
   const [desc, setDesc] = useState("");
   const [loading, setLoading] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -221,8 +290,8 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
     if (cacheKeyRef.current !== key) { descCacheRef.current.clear(); cacheKeyRef.current = key; }
     let p = descCacheRef.current.get(i);
     if (!p) {
-      const a = artworks[i]!;
-      p = streamGuide(
+      const { art: a, kind } = tour[i]!;
+      p = kind === "static" ? Promise.resolve(a.description) : streamGuide(
         { mode: "describe", prefs, artwork: { title: a.title, artist: a.artist, year: a.year, description: a.description } },
         () => {}, new AbortController().signal,
       ).catch((e) => { descCacheRef.current.delete(i); throw e; });
@@ -242,8 +311,8 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
         if (ac.signal.aborted) return;
         setDesc(full); setLoading(false); onReady(); setSpeaking(true); speak(full, () => setSpeaking(false));
         // Prepare the other artworks one at a time in the background, voice included.
-        for (let k = 1; k < artworks.length; k++) {
-          try { const t = await fetchDesc((idx + k) % artworks.length); void fetchVoice(t).catch(() => {}); } catch { /* retried when opened */ }
+        for (let k = idx + 1; k < tour.length; k++) {
+          try { const t = await fetchDesc(k); void fetchVoice(t).catch(() => {}); } catch { /* retried when opened */ }
         }
       })
       .catch((e) => { if (!ac.signal.aborted) { setLoading(false); setError(e.message); onReady(); } });
@@ -439,7 +508,7 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
   askRef.current = (q: string) => { void ask(q); };
   wakeRef.current = () => interrupt();
 
-  const upNext = artworks[(idx + 1) % artworks.length]!;
+  const upNext = tour[idx + 1]?.art;
 
   if (hidden) return null;
 
@@ -452,8 +521,8 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
 
       <section key={art.id} className="settle px-6 pt-6">
         <div className="flex items-center justify-between">
-          <p className="eyebrow text-muted-foreground">Now playing · {idx + 1}/{artworks.length}</p>
-          <span className="eyebrow text-primary">Adapted to you</span>
+          <p className="eyebrow text-muted-foreground">Exhibition {idx < 3 ? 1 : 2} · {(idx % 3) + 1}/3</p>
+          {stop.kind === "generated" && <span className="eyebrow text-primary">Adapted to you</span>}
         </div>
         <div className="mt-4 rounded-[28px] bg-ink p-3">
           <img src={art.image} alt={art.title} width={1024} height={1280} className="aspect-[4/5] w-full rounded-[20px] object-cover" />
@@ -461,7 +530,7 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
         <h2 className="mt-6 max-w-[18ch] font-display text-3xl leading-tight text-balance">{art.title}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{art.artist}, {art.year} · {art.medium}</p>
         <div className="mt-3 flex flex-wrap gap-1.5">
-          {Object.values(prefs).map((v) => (
+          {stop.kind === "generated" && Object.values(prefs).map((v) => (
             <span key={v} className="rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground">{v}</span>
           ))}
         </div>
@@ -539,8 +608,11 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
       </section>
 
       <section className="px-6 pt-10">
-        <p className="eyebrow text-muted-foreground">Up next</p>
-        <button onClick={() => setIdx((i) => (i + 1) % artworks.length)} className="mt-3 flex w-full items-center gap-4 rounded-[20px] bg-card p-3 text-left ring-1 ring-border">
+        {!upNext ? (
+          <button onClick={() => onFinish(tour)} className="w-full rounded-full bg-ink py-3.5 text-sm font-semibold text-ink-foreground">Finish visit &amp; take quick survey</button>
+        ) : (<>
+        <p className="eyebrow text-muted-foreground">{idx === 2 ? "Next exhibition" : "Up next"}</p>
+        <button onClick={() => setIdx((i) => i + 1)} className="mt-3 flex w-full items-center gap-4 rounded-[20px] bg-card p-3 text-left ring-1 ring-border">
           <img src={upNext.image} alt="" loading="lazy" width={1024} height={1280} className="size-16 shrink-0 rounded-[14px] object-cover" />
           <div className="min-w-0">
             <p className="font-display text-lg leading-tight">{upNext.title}</p>
@@ -548,6 +620,7 @@ function Guide({ prefs, onRetune, onReady, hidden }: { prefs: Prefs; onRetune: (
           </div>
           <span className="ml-auto text-lg font-semibold text-primary">→</span>
         </button>
+        </>)}
       </section>
 
       <div className="fixed inset-x-0 bottom-0 z-10">
