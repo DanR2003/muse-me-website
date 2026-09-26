@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { artworks } from "@/lib/artworks";
 import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -10,6 +11,8 @@ export const Route = createFileRoute("/")({
       { name: "description", content: "An audio guide that adapts every artwork description to you, and lets you interrupt with questions." },
       { property: "og:title", content: "Whisper — Personal Museum Audio Guide" },
       { property: "og:description", content: "Personalized, interactive audio descriptions for museum visitors." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Index,
@@ -217,6 +220,36 @@ function Preparing({ prefs }: { prefs: Prefs }) {
   );
 }
 
+function ExhibitionIntro({ number, stops, onEnter }: { number: 1 | 2; stops: Stop[]; onEnter: () => void }) {
+  return (
+    <section className={`settle flex min-h-screen flex-col px-6 pb-10 pt-8 ${number === 2 ? "bg-ink text-ink-foreground" : "bg-background text-foreground"}`}>
+      <span className="font-display text-xl">Whisper</span>
+      <div className="mt-12 flex items-center gap-3">
+        <span className={`eyebrow ${number === 2 ? "text-primary" : "text-muted-foreground"}`}>Your visit</span>
+        <span className={`h-px flex-1 ${number === 2 ? "bg-ink-foreground/30" : "bg-border"}`} />
+        <span className="eyebrow">{number} / 2</span>
+      </div>
+      <h1 className="mt-7 font-display text-5xl leading-none">Exhibition {number}</h1>
+      <p className={`mt-4 text-sm ${number === 2 ? "text-ink-foreground/70" : "text-muted-foreground"}`}>
+        {number === 1 ? "Your first three artworks await." : "Three more artworks to explore."}
+      </p>
+      <div className="mt-10 grid grid-cols-3 gap-2" aria-label={`Artworks in Exhibition ${number}`}>
+        {stops.map(({ art }, i) => (
+          <div key={`${art.id}-${i}`} className="min-w-0">
+            <img src={art.image} alt={art.title} className="aspect-[3/4] w-full object-cover" />
+            <p className="mt-2 text-xs font-semibold leading-snug">{art.title}</p>
+          </div>
+        ))}
+      </div>
+      <div className="mt-auto pt-12">
+        <Button onClick={onEnter} className="h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90">
+          {number === 1 ? "Enter Exhibition 1" : "Enter Exhibition 2"} <span aria-hidden="true">→</span>
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function Onboarding({ step, prefs, onPick, onBack }: { step: number; prefs: Prefs; onPick: (k: string, v: string) => void; onBack: () => void }) {
   const q = QUESTIONS[step]!;
   return (
@@ -266,6 +299,7 @@ function loadWakeModel() {
 function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; onRetune: () => void; onReady: () => void; hidden: boolean; onFinish: (t: Stop[]) => void }) {
   const [idx, setIdx] = useState(0);
   const [tour] = useState(buildTour);
+  const [intro, setIntro] = useState<0 | 1 | 2>(1);
   const stop = tour[idx]!;
   const art = stop.art;
   const [desc, setDesc] = useState("");
@@ -317,7 +351,8 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
     fetchDesc(idx)
       .then(async (full) => {
         if (ac.signal.aborted) return;
-        setDesc(full); setLoading(false); onReady(); setSpeaking(true); speak(full, () => setSpeaking(false));
+         setDesc(full); setLoading(false); onReady();
+         if (idx !== 0) { setSpeaking(true); speak(full, () => setSpeaking(false)); }
         // Prepare the other artworks one at a time in the background, voice included.
         for (let k = idx + 1; k < tour.length; k++) {
           try { const t = await fetchDesc(k); void fetchVoice(t).catch(() => {}); } catch { /* retried when opened */ }
@@ -385,7 +420,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
   const wakeRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    if (hidden || !wakeOn) { setWakeState("off"); return; }
+     if (hidden || intro !== 0 || !wakeOn) { setWakeState("off"); return; }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setWakeState("unsupported"); return; }
     let cancelled = false;
     let stream: MediaStream | null = null;
@@ -433,7 +468,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
       stream?.getTracks().forEach((t) => t.stop());
       void ctx?.close().catch(() => {});
     };
-  }, [hidden, wakeOn]);
+   }, [hidden, intro, wakeOn]);
 
   const startListening = async () => {
     stopSpeaking(); setSpeaking(false);
@@ -517,8 +552,34 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
   wakeRef.current = () => interrupt();
 
   const upNext = tour[idx + 1]?.art;
+  const advance = () => {
+    if (idx === 2) {
+      stopSpeaking(); setSpeaking(false); stopListening(); setIntro(2);
+      window.scrollTo(0, 0);
+    } else {
+      setIdx((i) => i + 1);
+      window.scrollTo(0, 0);
+    }
+  };
 
   if (hidden) return null;
+
+  if (intro !== 0) return (
+    <ExhibitionIntro
+      number={intro}
+      stops={tour.slice(intro === 1 ? 0 : 3, intro === 1 ? 3 : 6)}
+      onEnter={() => {
+        if (intro === 1) {
+          setIntro(0);
+          if (desc) { setSpeaking(true); speak(desc, () => setSpeaking(false)); }
+        } else {
+          setIntro(0);
+          setIdx(3);
+        }
+        window.scrollTo(0, 0);
+      }}
+    />
+  );
 
   return (
     <div className="pb-48">
@@ -620,7 +681,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
           <button onClick={() => onFinish(tour)} className="w-full rounded-full bg-ink py-3.5 text-sm font-semibold text-ink-foreground">Finish visit &amp; take quick survey</button>
         ) : (<>
         <p className="eyebrow text-muted-foreground">{idx === 2 ? "Next exhibition" : "Up next"}</p>
-        <button onClick={() => setIdx((i) => i + 1)} className="mt-3 flex w-full items-center gap-4 rounded-[20px] bg-card p-3 text-left ring-1 ring-border">
+         <button onClick={advance} className="mt-3 flex w-full items-center gap-4 rounded-[20px] bg-card p-3 text-left ring-1 ring-border">
           <img src={upNext.image} alt="" loading="lazy" width={1024} height={1280} className="size-16 shrink-0 rounded-[14px] object-cover" />
           <div className="min-w-0">
             <p className="font-display text-lg leading-tight">{upNext.title}</p>
