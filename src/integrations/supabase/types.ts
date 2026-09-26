@@ -14,7 +14,33 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      survey_responses: {
+        Row: {
+          answers: Json
+          artworks: Json
+          created_at: string
+          first_exhibition: string
+          id: string
+          preferences: Json | null
+        }
+        Insert: {
+          answers: Json
+          artworks: Json
+          created_at?: string
+          first_exhibition: string
+          id?: string
+          preferences?: Json | null
+        }
+        Update: {
+          answers?: Json
+          artworks?: Json
+          created_at?: string
+          first_exhibition?: string
+          id?: string
+          preferences?: Json | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
