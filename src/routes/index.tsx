@@ -474,7 +474,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
       stream?.getTracks().forEach((t) => t.stop());
       void ctx?.close().catch(() => {});
     };
-   }, [hidden, intro, wakeOn]);
+   }, [hidden, intro, wakeOn, stop.kind]);
 
   const startListening = async () => {
     stopSpeaking(); setSpeaking(false);
