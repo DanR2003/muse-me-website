@@ -161,7 +161,7 @@ function Landing({ onStart }: { onStart: () => void }) {
       <ol className="mt-8 space-y-4">
         {[
           ["1", "Answer 4 quick questions", "So we know what you enjoy."],
-          ["2", "Visit two small exhibitions", "Three artworks each, told by two different guides. Turn your sound on."],
+          ["2", "Visit two small exhibitions", "Three artworks each, told by two different guides. Turn your sound on — and feel free to interrupt any story with your own questions."],
           ["3", "Compare them", "A short survey — which one worked better for you?"],
         ].map(([n, t, d]) => (
           <li key={n} className="flex gap-4">
