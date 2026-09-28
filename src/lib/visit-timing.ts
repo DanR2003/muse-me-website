@@ -6,8 +6,8 @@ let current: { page: string; details: Record<string, unknown>; key: string; star
 export function getSessionId() { return sessionId; }
 
 function send(row: { page: string; details: Record<string, unknown>; start: number; end: number }) {
-  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+  const url = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
+  const key = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined;
   if (!url || !key || !sessionId) return;
   void fetch(`${url}/rest/v1/visit_timings`, {
     method: "POST",

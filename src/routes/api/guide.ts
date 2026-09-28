@@ -12,7 +12,7 @@ const MODEL = "openai/gpt-6-astra";
 
 type Body = {
   mode: "describe" | "ask";
-  prefs: { depth: string; era: string; focus: string; tone: string; time: string };
+  prefs: { length: string; era: string; focus: string; tone: string };
   artwork: { title: string; artist: string; year: string; description: string };
   history?: { role: "user" | "assistant"; content: string }[];
   question?: string;
