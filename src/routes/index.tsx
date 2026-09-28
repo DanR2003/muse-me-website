@@ -74,7 +74,7 @@ function fetchChunk(text: string): Promise<string> {
       body: JSON.stringify({ text }),
       signal: ctrl.signal,
     }).then(async (res) => {
-      if (!res.ok) throw new Error((await res.text()) || "The voice couldn't respond.");
+      if (!res.ok || res.status === 204) throw new Error("The voice couldn't respond.");
       return URL.createObjectURL(await res.blob());
     }).finally(() => clearTimeout(timer));
     p.catch(() => audioCache.delete(text));

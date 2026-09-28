@@ -37,27 +37,32 @@ export const Route = createFileRoute("/api/tts")({
         } catch { /* fall through */ }
         if (!text.trim()) return new Response("No text.", { status: 400 });
 
-        const res = await fetch(
-          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text }] }],
-              generationConfig: {
-                responseModalities: ["AUDIO"],
-                speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
+        // Gemini occasionally returns no audio for a piece of text; try twice, and never
+        // fail the request (the browser falls back to the device voice on 204).
+        let b64: string | undefined;
+        for (let attempt = 0; attempt < 2 && !b64; attempt++) {
+          try {
+            const res = await fetch(
+              "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+                body: JSON.stringify({
+                  contents: [{ parts: [{ text: `Read aloud: ${text}` }] }],
+                  generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
+                  },
+                }),
               },
-            }),
-          },
-        );
-        if (!res.ok) {
-          const msg = await res.text();
-          return new Response(msg || "The voice service couldn't respond.", { status: res.status });
+            );
+            if (!res.ok) { console.error("tts upstream", res.status, (await res.text()).slice(0, 300)); if (res.status < 500 && res.status !== 429) break; continue; }
+            const data = await res.json();
+            b64 = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+            if (!b64) console.error("tts no audio", JSON.stringify(data).slice(0, 300));
+          } catch (e) { console.error("tts error", e); }
         }
-        const data = await res.json();
-        const b64: string | undefined = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-        if (!b64) return new Response("No audio came back.", { status: 502 });
+        if (!b64) return new Response(null, { status: 204 });
         const pcm = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         const wav = pcmToWav(pcm);
         return new Response(wav.buffer as ArrayBuffer, {
