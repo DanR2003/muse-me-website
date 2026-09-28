@@ -45,3 +45,8 @@ export function newVisit() {
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", flush);
 }
+
+// Adds/overwrites details on the page currently being timed (e.g. speak button used).
+export function markPage(details: Record<string, unknown>) {
+  if (current) current.details = { ...current.details, ...details };
+}
