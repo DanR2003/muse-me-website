@@ -49,40 +49,79 @@ const audioCache = new Map<string, Promise<string>>();
 let currentAudio: HTMLAudioElement | null = null;
 let playbackToken = 0;
 
-function fetchVoice(text: string): Promise<string> {
+// The voice service gets very slow (or hangs) on long passages, so text is split
+// into short chunks that are voiced in parallel and played back one after another.
+function splitChunks(text: string, max = 220): string[] {
+  const sentences = text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) ?? [text];
+  const out: string[] = [];
+  let cur = "";
+  for (const s of sentences) {
+    if (cur && (cur + s).length > max) { out.push(cur.trim()); cur = ""; }
+    cur += s;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+function fetchChunk(text: string): Promise<string> {
   let p = audioCache.get(text);
   if (!p) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30000);
     p = fetch("/api/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
+      signal: ctrl.signal,
     }).then(async (res) => {
       if (!res.ok) throw new Error((await res.text()) || "The voice couldn't respond.");
       return URL.createObjectURL(await res.blob());
-    });
+    }).finally(() => clearTimeout(timer));
     p.catch(() => audioCache.delete(text));
     audioCache.set(text, p);
   }
   return p;
 }
 
+function fetchVoice(text: string): Promise<string[]> {
+  return Promise.all(splitChunks(text).map(fetchChunk));
+}
+
+// Fallback: the device's own voice, so a failed chunk is never silent.
+function speakWithDevice(text: string, token: number, onDone: () => void) {
+  if (typeof speechSynthesis === "undefined") return onDone();
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 0.97;
+  u.onend = u.onerror = () => { if (token === playbackToken) onDone(); };
+  speechSynthesis.speak(u);
+}
+
 function speak(text: string, onEnd: () => void) {
   stopSpeaking();
   const token = playbackToken;
-  fetchVoice(text)
-    .then((url) => {
-      if (token !== playbackToken) return;
-      const a = new Audio(url);
-      currentAudio = a;
-      a.onended = () => { if (currentAudio === a) currentAudio = null; onEnd(); };
-      a.onerror = () => { if (currentAudio === a) currentAudio = null; onEnd(); };
-      void a.play().catch(onEnd);
-    })
-    .catch(onEnd);
+  const chunks = splitChunks(text);
+  const pending = chunks.map((c) => { const p = fetchChunk(c); p.catch(() => {}); return p; });
+  const playAt = (i: number) => {
+    if (token !== playbackToken) return;
+    if (i >= chunks.length) return onEnd();
+    const next = () => playAt(i + 1);
+    pending[i]!
+      .then((url) => {
+        if (token !== playbackToken) return;
+        const a = new Audio(url);
+        currentAudio = a;
+        a.onended = () => { if (currentAudio === a) currentAudio = null; next(); };
+        a.onerror = () => { if (currentAudio === a) currentAudio = null; speakWithDevice(chunks[i]!, token, next); };
+        a.play().catch(() => { if (currentAudio === a) currentAudio = null; speakWithDevice(chunks[i]!, token, next); });
+      })
+      .catch(() => { if (token === playbackToken) speakWithDevice(chunks[i]!, token, next); });
+  };
+  playAt(0);
 }
 
 function stopSpeaking() {
   playbackToken++;
+  if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
   if (currentAudio) {
     const a = currentAudio;
     currentAudio = null;
