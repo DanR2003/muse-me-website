@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { artworks } from "@/lib/artworks";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { enterPage, getSessionId, newVisit } from "@/lib/visit-timing";
+import { enterPage, getSessionId, markPage, newVisit } from "@/lib/visit-timing";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -420,7 +420,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
   useEffect(() => {
     if (hidden) return;
     if (intro) enterPage(`exhibition-${intro}-intro`);
-    else enterPage("artwork", { position: idx + 1, exhibition: idx < 3 ? 1 : 2, artwork: art.title, kind: stop.kind });
+    else enterPage("artwork", { position: idx + 1, exhibition: idx < 3 ? 1 : 2, artwork: art.title, kind: stop.kind, speak_used: false });
   }, [hidden, intro, idx, art.title, stop.kind]);
 
 
@@ -588,6 +588,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
   };
 
   const interrupt = () => {
+    markPage({ speak_used: true });
     stopSpeaking(); setSpeaking(false); setAsking(true);
     void startListening();
   };
