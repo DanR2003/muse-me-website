@@ -12,7 +12,7 @@ const MODEL = "openai/gpt-6-astra";
 
 type Body = {
   mode: "describe" | "ask";
-  prefs: { depth: string; era: string; focus: string; tone: string; time: string };
+  prefs: { length: string; era: string; focus: string; tone: string };
   artwork: { title: string; artist: string; year: string; description: string };
   history?: { role: "user" | "assistant"; content: string }[];
   question?: string;
@@ -29,23 +29,21 @@ export const Route = createFileRoute("/api/guide")({
         const a = body.artwork;
         const system = `You are a museum audio guide speaking directly to one visitor. Your words will be read aloud, so write natural spoken prose: no lists, no markdown, no headings.
 Visitor profile:
-- Desired depth: ${p.depth}
+- Listening time per artwork: ${p.length}
 - Interest: ${p.era}
 - Focus: ${p.focus}
 - Tone: ${p.tone}
-- Time available: ${p.time}
 Artwork: "${a.title}" by ${a.artist} (${a.year}).
 Curator's generic description (source of truth, do not invent facts beyond it except widely known context): ${a.description}
 
 Your job is to make this clearly DIFFERENT from the generic description, shaped by every item in the profile. Do not paraphrase the curator text in order; select, reorder and reframe it.
-- Focus drives the content: open with and spend most of the words on the visitor's focus (e.g. technique → brushwork, materials, composition; story → the artist's life, the moment, the people; emotion → mood, what it feels like to stand here; history/context → era, events, influence). Drop details unrelated to the focus.
-- Interest: if it matches this artwork's era or style, go deeper and use richer terms; if not, build a bridge from what they like to this work.
-- Tone sets the voice: playful → light, witty, a surprising fact; scholarly → precise vocabulary; calm/poetic → slow, sensory imagery; casual → like a friend talking.
-- Depth sets vocabulary: beginners get no jargon (explain any term in a few words); experts get specifics.
-- Time: short time → one striking idea; lots of time → layered, and end with one thing to look for.
-- Always include one concrete thing to look at in the painting right now, tied to their focus.
+- Focus drives the content: open with and spend most of the words on the visitor's focus (e.g. technique → brushwork, materials, composition; story → the artist's life, the moment, the people; color → palette and light). Drop details unrelated to the focus.
+- Interest: if it matches this artwork's era or style, use richer terms; if not, build a bridge from what they like to this work.
+- Tone sets the voice: playful → light, witty, a surprising fact; scholarly → precise vocabulary; warm → like a friend talking.
+- Keep it simple and jargon-free; one striking idea beats many facts.
+- Include one concrete thing to look at in the painting right now, tied to their focus.
 - Speak to "you". Never mention the profile or that it's personalized.
-Length: "Quick glance" ≈ 50 words, "A good overview" ≈ 100 words, "Deep dive" ≈ 180 words. Answers to questions: 2–4 spoken sentences, in the same tone and focus.`;
+Length is strict: "About 30 seconds" ≈ 70 words, "About a minute" ≈ 140 words, "A little longer" ≈ 200 words. Never exceed it. Answers to questions: 1–3 short spoken sentences, in the same tone and focus.`;
         const messages: ModelMessage[] =
           body.mode === "describe"
             ? [

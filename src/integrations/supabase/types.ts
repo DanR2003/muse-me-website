@@ -22,6 +22,7 @@ export type Database = {
           first_exhibition: string
           id: string
           preferences: Json | null
+          session_id: string | null
         }
         Insert: {
           answers: Json
@@ -30,6 +31,7 @@ export type Database = {
           first_exhibition: string
           id?: string
           preferences?: Json | null
+          session_id?: string | null
         }
         Update: {
           answers?: Json
@@ -38,6 +40,37 @@ export type Database = {
           first_exhibition?: string
           id?: string
           preferences?: Json | null
+          session_id?: string | null
+        }
+        Relationships: []
+      }
+      visit_timings: {
+        Row: {
+          created_at: string
+          details: Json | null
+          id: string
+          page: string
+          seconds: number
+          session_id: string
+          started_at: string
+        }
+        Insert: {
+          created_at?: string
+          details?: Json | null
+          id?: string
+          page: string
+          seconds: number
+          session_id: string
+          started_at: string
+        }
+        Update: {
+          created_at?: string
+          details?: Json | null
+          id?: string
+          page?: string
+          seconds?: number
+          session_id?: string
+          started_at?: string
         }
         Relationships: []
       }

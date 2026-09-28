@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { artworks } from "@/lib/artworks";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { enterPage, getSessionId, newVisit } from "@/lib/visit-timing";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -20,11 +21,10 @@ export const Route = createFileRoute("/")({
 
 type Prefs = Record<string, string>;
 const QUESTIONS = [
-  { key: "depth", q: "How much depth would you like?", hint: "We'll size each story to match.", options: ["Quick glance", "A good overview", "Deep dive"] },
+  { key: "length", q: "How long should each artwork take?", hint: "We'll size every story to fit.", options: ["About 30 seconds", "About a minute", "A little longer"] },
   { key: "era", q: "Are you drawn to modern or traditional art?", hint: "It shapes the context we bring in.", options: ["Traditional & old masters", "Modern & contemporary", "Both, surprise me"] },
   { key: "focus", q: "What pulls you in first?", hint: "Pick the lens for every description.", options: ["Color & light", "The story & history", "Technique & materials", "The artist's life"] },
   { key: "tone", q: "How should your guide sound?", hint: "", options: ["Warm & conversational", "Scholarly & precise", "Playful & surprising"] },
-  { key: "time", q: "How much time do you have today?", hint: "", options: ["Under 30 minutes", "About an hour", "All afternoon"] },
 ];
 
 type Msg = { role: "user" | "assistant"; content: string };
@@ -106,6 +106,7 @@ function buildTour(): Stop[] {
 }
 
 function Index() {
+  const [started, setStarted] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>({});
   const [step, setStep] = useState(0);
   const [ready, setReady] = useState(false);
@@ -113,11 +114,20 @@ function Index() {
   const done = step >= QUESTIONS.length;
   const onRetune = () => { stopSpeaking(); setReady(false); setStep(0); };
 
+  useEffect(() => {
+    if (finished) enterPage("survey");
+    else if (!started) enterPage("landing");
+    else if (!done) enterPage("questionnaire");
+    else if (!ready) enterPage("loading");
+  }, [finished, started, done, ready]);
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-md">
         {finished ? (
-          <Survey tour={finished} prefs={prefs} onRestart={() => { setFinished(null); setReady(false); setStep(0); }} />
+          <Survey tour={finished} prefs={prefs} onRestart={() => { newVisit(); setFinished(null); setReady(false); setStep(0); setStarted(false); }} />
+        ) : !started ? (
+          <Landing onStart={() => setStarted(true)} />
         ) : !done ? (
           <Onboarding
             step={step}
@@ -126,7 +136,7 @@ function Index() {
               setPrefs((p) => ({ ...p, [k]: v }));
               setTimeout(() => setStep((s) => s + 1), 220);
             }}
-            onBack={() => setStep((s) => Math.max(0, s - 1))}
+            onBack={() => (step === 0 ? setStarted(false) : setStep((s) => s - 1))}
           />
         ) : (
           <>
@@ -136,6 +146,37 @@ function Index() {
         )}
       </div>
     </div>
+  );
+}
+
+function Landing({ onStart }: { onStart: () => void }) {
+  return (
+    <section className="settle flex min-h-screen flex-col px-6 pb-10 pt-14">
+      <span className="font-display text-xl">Whisper</span>
+      <p className="eyebrow mt-14 text-primary">A short audio-guide test</p>
+      <h1 className="mt-4 font-display text-5xl leading-none text-balance">Hear six artworks. Tell us which guide you liked.</h1>
+      <p className="mt-5 text-base text-muted-foreground text-pretty">
+        We're building an audio guide for museums. Today you'll try two versions of it, side by side.
+      </p>
+      <ol className="mt-8 space-y-4">
+        {[
+          ["1", "Answer 4 quick questions", "So we know what you enjoy."],
+          ["2", "Visit two small exhibitions", "Three artworks each, told by two different guides. Turn your sound on."],
+          ["3", "Compare them", "A short survey — which one worked better for you?"],
+        ].map(([n, t, d]) => (
+          <li key={n} className="flex gap-4">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{n}</span>
+            <div><p className="font-semibold">{t}</p><p className="text-sm text-muted-foreground">{d}</p></div>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-8 text-sm text-muted-foreground">Takes about 5–10 minutes. Headphones help.</p>
+      <div className="mt-auto pt-10">
+        <Button onClick={onStart} className="h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90">
+          Start <span aria-hidden="true">→</span>
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -160,7 +201,7 @@ function Survey({ tour, prefs, onRestart }: { tour: Stop[]; prefs: Prefs; onRest
     console.log("Whisper survey result", result);
     try { const prev = JSON.parse(localStorage.getItem("whisper-survey") ?? "[]"); localStorage.setItem("whisper-survey", JSON.stringify([...prev, { at: new Date().toISOString(), ...result }])); } catch { /* ignore */ }
     setSaving(true); setSaveErr("");
-    const { error } = await supabase.from("survey_responses").insert({ first_exhibition: firstKind, artworks: result.artworks, answers: result.answers, preferences: prefs });
+    const { error } = await supabase.from("survey_responses").insert({ first_exhibition: firstKind, artworks: result.artworks, answers: result.answers, preferences: prefs, session_id: getSessionId() || null });
     setSaving(false);
     if (error) { setSaveErr("Couldn't send your answers — please try again."); return; }
     setSent(true);
@@ -368,6 +409,13 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
     return () => { ac.abort(); stopListening(); stopSpeaking(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx]);
+
+  useEffect(() => {
+    if (hidden) return;
+    if (intro) enterPage(`exhibition-${intro}-intro`);
+    else enterPage("artwork", { position: idx + 1, exhibition: idx < 3 ? 1 : 2, artwork: art.title, kind: stop.kind });
+  }, [hidden, intro, idx, art.title, stop.kind]);
+
 
 
   const togglePlay = () => {
