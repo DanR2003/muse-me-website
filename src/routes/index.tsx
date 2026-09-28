@@ -161,7 +161,7 @@ function Landing({ onStart }: { onStart: () => void }) {
       <ol className="mt-8 space-y-4">
         {[
           ["1", "Answer 4 quick questions", "So we know what you enjoy."],
-          ["2", "Visit two small exhibitions", "Three artworks each, told by two different guides. Turn your sound on."],
+          ["2", "Visit two small exhibitions", "Three artworks each, told by two different guides. Turn your sound on — and feel free to interrupt any story with your own questions."],
           ["3", "Compare them", "A short survey — which one worked better for you?"],
         ].map(([n, t, d]) => (
           <li key={n} className="flex gap-4">
@@ -277,7 +277,7 @@ function ExhibitionIntro({ number, stops, onEnter }: { number: 1 | 2; stops: Sto
       </div>
       <h1 className="mt-7 font-display text-5xl leading-none">Exhibition {number}</h1>
       <p className={`mt-4 text-sm ${number === 2 ? "text-ink-foreground/70" : "text-muted-foreground"}`}>
-        {number === 1 ? "Your first three artworks await." : "Three more artworks to explore."}
+        {number === 1 ? "Your first three artworks await. Tap the button under each picture to interrupt the guide and ask your own questions." : "Three more artworks to explore — interrupt the guide whenever something sparks a question."}
       </p>
       <div className="mt-10 grid grid-cols-3 gap-2" aria-label={`Artworks in Exhibition ${number}`}>
         {stops.map(({ art }, i) => (
@@ -650,6 +650,22 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
         <div className="mt-4 rounded-[28px] bg-ink p-3">
           <img src={art.image} alt={art.title} width={1024} height={1280} className="aspect-[4/5] w-full rounded-[20px] object-cover" />
         </div>
+        <button onClick={() => (listening ? finishListening() : interrupt())} className="mt-5 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
+          {listening ? "Listening… tap to stop" : "Tap to interrupt & speak"}
+        </button>
+        {stop.kind === "generated" && <div className="mt-3 flex items-center justify-between gap-3 rounded-full bg-card px-4 py-2.5 ring-1 ring-border">
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className={`size-2 rounded-full ${wakeState === "loading" ? "bg-primary animate-pulse" : wakeState === "on" ? "bg-primary" : "bg-muted-foreground/40"}`} />
+            {wakeState === "loading" ? "Setting up hands-free listening…"
+              : wakeState === "on" ? "Mic on — say “Musi”, then your question"
+              : wakeState === "blocked" ? "Mic blocked — allow it to use “Musi”"
+              : wakeState === "unsupported" ? "Hands-free not available in this browser"
+              : "Hands-free is off"}
+          </span>
+          <button onClick={() => setWakeOn((v) => !v)} className="shrink-0 text-xs font-semibold text-primary">
+            {wakeOn ? "Turn off" : "Turn on"}
+          </button>
+        </div>}
         <h2 className="mt-6 max-w-[18ch] font-display text-3xl leading-tight text-balance">{art.title}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{art.artist}, {art.year} · {art.medium}</p>
         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -712,9 +728,6 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
           </div>
         )}
 
-        <button onClick={() => (listening ? finishListening() : interrupt())} className="mt-6 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
-          {listening ? "Listening… tap to stop" : "Tap to interrupt & speak"}
-        </button>
         {stop.kind === "generated" && <div className="mt-3 flex items-center justify-between gap-3 rounded-full bg-card px-4 py-2.5 ring-1 ring-border">
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className={`size-2 rounded-full ${wakeState === "loading" ? "bg-primary animate-pulse" : wakeState === "on" ? "bg-primary" : "bg-muted-foreground/40"}`} />
