@@ -161,7 +161,7 @@ function Landing({ onStart }: { onStart: () => void }) {
       <ol className="mt-8 space-y-4">
         {[
           ["1", "Answer 4 quick questions", "So we know what you enjoy."],
-          ["2", "Visit two small exhibitions", "Three artworks each, told by two different guides. Turn your sound on — and feel free to interrupt any story with your own questions."],
+          ["2", "Visit two small exhibitions", "Three artworks each, told by two different guides. Turn your sound on — one of the guides lets you interrupt any story with your own questions."],
           ["3", "Compare them", "A short survey — which one worked better for you?"],
         ].map(([n, t, d]) => (
           <li key={n} className="flex gap-4">
@@ -266,6 +266,7 @@ function Preparing({ prefs }: { prefs: Prefs }) {
 }
 
 function ExhibitionIntro({ number, stops, onEnter }: { number: 1 | 2; stops: Stop[]; onEnter: () => void }) {
+  const interactive = stops[0]!.kind === "generated";
   return (
     <section className={`fixed inset-0 z-20 overflow-y-auto ${number === 2 ? "bg-ink text-ink-foreground" : "bg-background text-foreground"}`}>
       <div className="settle mx-auto flex min-h-screen max-w-md flex-col px-6 pb-10 pt-8">
@@ -277,7 +278,13 @@ function ExhibitionIntro({ number, stops, onEnter }: { number: 1 | 2; stops: Sto
       </div>
       <h1 className="mt-7 font-display text-5xl leading-none">Exhibition {number}</h1>
       <p className={`mt-4 text-sm ${number === 2 ? "text-ink-foreground/70" : "text-muted-foreground"}`}>
-        {number === 1 ? "Your first three artworks await. Tap the button under each picture to interrupt the guide and ask your own questions." : "Three more artworks to explore — interrupt the guide whenever something sparks a question."}
+        {interactive
+          ? number === 1
+            ? "Your first three artworks await. Tap the button under each picture to interrupt the guide and ask your own questions."
+            : "Three more artworks to explore — interrupt the guide whenever something sparks a question."
+          : number === 1
+            ? "Your first three artworks await, told by the museum's standard guide. Just listen and enjoy."
+            : "Three more artworks, told by the museum's standard guide. Just listen and enjoy."}
       </p>
       <div className="mt-10 grid grid-cols-3 gap-2" aria-label={`Artworks in Exhibition ${number}`}>
         {stops.map(({ art }, i) => (
@@ -650,9 +657,11 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
         <div className="mt-4 rounded-[28px] bg-ink p-3">
           <img src={art.image} alt={art.title} width={1024} height={1280} className="aspect-[4/5] w-full rounded-[20px] object-cover" />
         </div>
-        <button onClick={() => (listening ? finishListening() : interrupt())} className="mt-5 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
-          {listening ? "Listening… tap to stop" : "Tap to interrupt & speak"}
-        </button>
+        {stop.kind === "generated" && (
+          <button onClick={() => (listening ? finishListening() : interrupt())} className="mt-5 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
+            {listening ? "Listening… tap to stop" : "Tap to interrupt & speak"}
+          </button>
+        )}
         {stop.kind === "generated" && <div className="mt-3 flex items-center justify-between gap-3 rounded-full bg-card px-4 py-2.5 ring-1 ring-border">
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className={`size-2 rounded-full ${wakeState === "loading" ? "bg-primary animate-pulse" : wakeState === "on" ? "bg-primary" : "bg-muted-foreground/40"}`} />
