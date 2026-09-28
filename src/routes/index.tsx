@@ -121,6 +121,7 @@ function speak(text: string, onEnd: () => void) {
 
 function stopSpeaking() {
   playbackToken++;
+  if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
   if (currentAudio) {
     const a = currentAudio;
     currentAudio = null;
