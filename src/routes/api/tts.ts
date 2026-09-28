@@ -29,7 +29,7 @@ export const Route = createFileRoute("/api/tts")({
     handlers: {
       POST: async ({ request }) => {
         const key = process.env["GEMINI_API_KEY"];
-        if (!key) return new Response("TTS is not configured.", { status: 500 });
+        if (!key) return new Response(null, { status: 204 });
         let text = "";
         try {
           const body = await request.json();
