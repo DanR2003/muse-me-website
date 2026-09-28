@@ -277,7 +277,7 @@ function ExhibitionIntro({ number, stops, onEnter }: { number: 1 | 2; stops: Sto
       </div>
       <h1 className="mt-7 font-display text-5xl leading-none">Exhibition {number}</h1>
       <p className={`mt-4 text-sm ${number === 2 ? "text-ink-foreground/70" : "text-muted-foreground"}`}>
-        {number === 1 ? "Your first three artworks await." : "Three more artworks to explore."}
+        {number === 1 ? "Your first three artworks await. Tap the button under each picture to interrupt the guide and ask your own questions." : "Three more artworks to explore — interrupt the guide whenever something sparks a question."}
       </p>
       <div className="mt-10 grid grid-cols-3 gap-2" aria-label={`Artworks in Exhibition ${number}`}>
         {stops.map(({ art }, i) => (
