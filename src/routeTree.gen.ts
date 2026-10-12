@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiGuideRouteImport } from './routes/api/guide'
+import { Route as ApiProviderRouteImport } from './routes/api/provider'
 import { Route as ApiTranscribeRouteImport } from './routes/api/transcribe'
 import { Route as ApiTtsRouteImport } from './routes/api/tts'
 
@@ -22,6 +23,11 @@ const IndexRoute = IndexRouteImport.update({
 const ApiGuideRoute = ApiGuideRouteImport.update({
   id: '/api/guide',
   path: '/api/guide',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiProviderRoute = ApiProviderRouteImport.update({
+  id: '/api/provider',
+  path: '/api/provider',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiTranscribeRoute = ApiTranscribeRouteImport.update({
@@ -38,12 +44,14 @@ const ApiTtsRoute = ApiTtsRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/guide': typeof ApiGuideRoute
+  '/api/provider': typeof ApiProviderRoute
   '/api/transcribe': typeof ApiTranscribeRoute
   '/api/tts': typeof ApiTtsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/guide': typeof ApiGuideRoute
+  '/api/provider': typeof ApiProviderRoute
   '/api/transcribe': typeof ApiTranscribeRoute
   '/api/tts': typeof ApiTtsRoute
 }
@@ -51,20 +59,29 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/api/guide': typeof ApiGuideRoute
+  '/api/provider': typeof ApiProviderRoute
   '/api/transcribe': typeof ApiTranscribeRoute
   '/api/tts': typeof ApiTtsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/guide' | '/api/transcribe' | '/api/tts'
+  fullPaths:
+    '/' | '/api/guide' | '/api/provider' | '/api/transcribe' | '/api/tts'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/guide' | '/api/transcribe' | '/api/tts'
-  id: '__root__' | '/' | '/api/guide' | '/api/transcribe' | '/api/tts'
+  to: '/' | '/api/guide' | '/api/provider' | '/api/transcribe' | '/api/tts'
+  id:
+    | '__root__'
+    | '/'
+    | '/api/guide'
+    | '/api/provider'
+    | '/api/transcribe'
+    | '/api/tts'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiGuideRoute: typeof ApiGuideRoute
+  ApiProviderRoute: typeof ApiProviderRoute
   ApiTranscribeRoute: typeof ApiTranscribeRoute
   ApiTtsRoute: typeof ApiTtsRoute
 }
@@ -83,6 +100,13 @@ declare module '@tanstack/react-router' {
       path: '/api/guide'
       fullPath: '/api/guide'
       preLoaderRoute: typeof ApiGuideRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/provider': {
+      id: '/api/provider'
+      path: '/api/provider'
+      fullPath: '/api/provider'
+      preLoaderRoute: typeof ApiProviderRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/transcribe': {
@@ -105,6 +129,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiGuideRoute: ApiGuideRoute,
+  ApiProviderRoute: ApiProviderRoute,
   ApiTranscribeRoute: ApiTranscribeRoute,
   ApiTtsRoute: ApiTtsRoute,
 }

@@ -4,6 +4,7 @@ import { artworks } from "@/lib/artworks";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { enterPage, getSessionId, markPage, newVisit } from "@/lib/visit-timing";
+import { chooseProvider, getProvider } from "@/lib/ai-provider";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -29,8 +30,9 @@ const QUESTIONS = [
 
 type Msg = { role: "user" | "assistant"; content: string };
 
-async function streamGuide(body: unknown, onText: (t: string) => void, signal: AbortSignal) {
-  const res = await fetch("/api/guide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+async function streamGuide(body: Record<string, unknown>, onText: (t: string) => void, signal: AbortSignal) {
+  const provider = await getProvider();
+  const res = await fetch("/api/guide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, provider }), signal });
   if (!res.ok || !res.body) throw new Error((await res.text()) || "The guide couldn't respond.");
   const reader = res.body.getReader();
   const dec = new TextDecoder();
@@ -153,6 +155,9 @@ function Index() {
   const done = step >= QUESTIONS.length;
   const onRetune = () => { stopSpeaking(); setReady(false); setStep(0); };
 
+  // Pick the AI backend while the visitor reads the landing page; it stays fixed for the visit.
+  useEffect(() => { void chooseProvider(); }, []);
+
   useEffect(() => {
     if (finished) enterPage("survey");
     else if (!started) enterPage("landing");
@@ -164,7 +169,7 @@ function Index() {
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-md">
         {finished ? (
-          <Survey tour={finished} prefs={prefs} onRestart={() => { newVisit(); setFinished(null); setReady(false); setStep(0); setStarted(false); }} />
+          <Survey tour={finished} prefs={prefs} onRestart={() => { newVisit(); void chooseProvider(); setFinished(null); setReady(false); setStep(0); setStarted(false); }} />
         ) : !started ? (
           <Landing onStart={() => setStarted(true)} />
         ) : !done ? (
@@ -494,6 +499,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
     const fd = new FormData();
     const ext = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
     fd.append("audio", blob, `question.${ext}`);
+    fd.append("provider", (await getProvider()) ?? "");
     const res = await fetch("/api/transcribe", { method: "POST", body: fd });
     const data = (await res.json()) as { text?: string };
     return res.ok ? (data?.text ?? "").trim() : "";
