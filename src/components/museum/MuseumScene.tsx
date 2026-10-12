@@ -24,8 +24,12 @@ const SPOTS: Record<Wall, Spot> = {
   right: { pos: new THREE.Vector3(HALF_W - 0.02, HANG_Y, -1.2), normal: new THREE.Vector3(-1, 0, 0), rotY: -Math.PI / 2 },
 };
 
-function standPoint(wall: Wall) {
-  const s = SPOTS[wall];
+// "start" is where the visitor entered; they walk back there after leaving a painting.
+export type Destination = Wall | "start";
+
+function standPoint(dest: Destination) {
+  if (dest === "start") return START.clone();
+  const s = SPOTS[dest];
   return new THREE.Vector3(s.pos.x, 0, s.pos.z).addScaledVector(s.normal, STAND_DIST);
 }
 
@@ -35,9 +39,10 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export type MuseumSceneProps = {
   hangings: Hanging[];
-  destination: Wall | null; // where the visitor should go (null = stay)
+  destination: Destination | null; // where the visitor should go (null = stay)
   onSelect: (wall: Wall) => void; // a painting was tapped
   onArrive: (wall: Wall) => void; // reached the painting and the camera has glided in
+  onHome: () => void; // walked back to the starting spot
   paused: boolean; // stop rendering while the artwork view covers the scene
   intro: boolean; // pan around the room once to show all three works
 };
@@ -59,9 +64,11 @@ export default function MuseumScene(props: MuseumSceneProps) {
   );
 }
 
-function Gallery({ hangings, destination, onSelect, onArrive, intro }: MuseumSceneProps) {
+function Gallery({ hangings, destination, onSelect, onArrive, onHome, intro }: MuseumSceneProps) {
   const motion = useRef<Motion>({ pos: START.clone(), yaw: 0, walk: 0, phase: 0 }).current;
-  const state = useRef({ arrived: false, zoom: 0, notified: false, lookYaw: 0, dragging: false, introT: intro ? 0 : -1 }).current;
+  // faceYaw: where the visitor wants to face while standing (set by dragging; can go all the way round).
+  // lookYaw: extra camera orbit around the visitor, only used by the intro pan.
+  const state = useRef({ arrived: false, zoom: 0, notified: false, walking: false, faceYaw: 0, lookYaw: 0, dragging: false, introT: intro ? 0 : -1 }).current;
   const camLook = useRef(new THREE.Vector3(0, 1.4, -2)).current;
   const { camera, size, gl } = useThree();
 
@@ -79,14 +86,23 @@ function Gallery({ hangings, destination, onSelect, onArrive, intro }: MuseumSce
     cam.updateProjectionMatrix();
   }, [camera, size]);
 
-  // Drag horizontally to look around (orbits the camera around the visitor).
+  // Drag horizontally to turn the visitor around (a full 360°); the camera stays behind them.
   useEffect(() => {
     const el = gl.domElement;
     let lastX = 0;
-    const down = (e: PointerEvent) => { state.dragging = true; lastX = e.clientX; state.introT = -1; };
+    const down = (e: PointerEvent) => {
+      state.dragging = true;
+      lastX = e.clientX;
+      if (state.introT >= 0 || state.lookYaw !== 0) {
+        // Take over from the intro pan: face wherever the camera is looking now.
+        state.introT = -1;
+        if (!state.walking) state.faceYaw += state.lookYaw;
+        state.lookYaw = 0;
+      }
+    };
     const move = (e: PointerEvent) => {
       if (!state.dragging) return;
-      state.lookYaw = THREE.MathUtils.clamp(state.lookYaw + (e.clientX - lastX) * 0.006, -1.4, 1.4);
+      if (!state.walking) state.faceYaw += (e.clientX - lastX) * 0.006;
       lastX = e.clientX;
     };
     const up = () => { state.dragging = false; };
@@ -122,14 +138,24 @@ function Gallery({ hangings, destination, onSelect, onArrive, intro }: MuseumSce
           moving = true;
         }
       } else {
-        // At the spot: turn to face the painting.
-        const n = SPOTS[destination].normal;
+        // At the spot: turn to face the painting (or, back at the start, the back wall).
+        const n = destination === "start" ? SPOTS.center.normal : SPOTS[destination].normal;
         const diff = wrap(yawFor(-n.x, -n.z) - motion.yaw);
         motion.yaw += THREE.MathUtils.clamp(diff, -TURN_SPEED * dt, TURN_SPEED * dt);
         if (Math.abs(diff) < 0.02) state.arrived = true;
       }
     }
-    motion.walk = THREE.MathUtils.damp(motion.walk, moving ? 1 : 0, 8, dt);
+    state.walking = destination !== null;
+    let turning = false;
+    if (state.walking) {
+      state.faceYaw = motion.yaw;
+    } else {
+      // Standing: turn on the spot towards where the visitor has been dragged to face.
+      const diff = wrap(state.faceYaw - motion.yaw);
+      motion.yaw += THREE.MathUtils.clamp(diff, -TURN_SPEED * 1.4 * dt, TURN_SPEED * 1.4 * dt);
+      turning = Math.abs(diff) > 0.05;
+    }
+    motion.walk = THREE.MathUtils.damp(motion.walk, moving ? 1 : turning ? 0.35 : 0, 8, dt);
     motion.phase += dt * 7.5 * motion.walk;
 
     // --- Look-around: an intro pan, user drags, and easing back while walking ---
@@ -150,15 +176,16 @@ function Gallery({ hangings, destination, onSelect, onArrive, intro }: MuseumSce
     if (destination && !state.dragging) state.lookYaw = THREE.MathUtils.damp(state.lookYaw, 0, 3, dt);
 
     // --- Camera ---
-    const zooming = destination !== null && state.arrived;
+    const zooming = destination !== null && destination !== "start" && state.arrived;
     if (zooming) state.zoom += dt;
     const k = 1 - Math.exp(-dt * (zooming ? 2.2 : 3));
     if (zooming) {
-      const s = SPOTS[destination];
+      const s = SPOTS[destination as Wall];
       tmp.goal.copy(s.pos).addScaledVector(s.normal, 1.3);
       tmp.look.copy(s.pos);
     } else {
-      const yaw = motion.yaw + state.lookYaw;
+      // While standing, follow the direction being turned to (not the body) so dragging feels immediate.
+      const yaw = (state.walking ? motion.yaw : state.faceYaw) + state.lookYaw;
       tmp.off.set(0, 2.25, 3.4).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
       tmp.goal.copy(motion.pos).add(tmp.off);
       tmp.off.set(0, 1.35, -3.2).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
@@ -170,9 +197,13 @@ function Gallery({ hangings, destination, onSelect, onArrive, intro }: MuseumSce
     camLook.lerp(tmp.look, k);
     camera.lookAt(camLook);
 
+    if (destination === "start" && state.arrived && !state.notified) {
+      state.notified = true;
+      onHome();
+    }
     if (zooming && !state.notified && state.zoom > ZOOM_SECONDS) {
       state.notified = true;
-      onArrive(destination);
+      onArrive(destination as Wall);
     }
   });
 

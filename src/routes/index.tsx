@@ -1,12 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { enterPage } from "@/lib/visit-timing";
 import { chooseProvider } from "@/lib/ai-provider";
 import { hangRoom, type Hanging, type Wall } from "@/lib/museum";
+import { unlockAudio } from "@/lib/voice";
+import { useMuseumGuide, type MuseumGuide } from "@/hooks/use-museum-guide";
+import { ChatBar } from "@/components/museum/ChatBar";
+import { ZoomableImage } from "@/components/museum/ZoomableImage";
+import { RotateHint } from "@/components/museum/RotateHint";
 
 // three.js is large, so the 3D room only loads once the visitor presses Start.
 const MuseumScene = lazy(() => import("@/components/museum/MuseumScene"));
+type Destination = Wall | "start";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -24,22 +30,34 @@ export const Route = createFileRoute("/")({
 
 function Index() {
   const [started, setStarted] = useState(false);
+  const [hangings] = useState(hangRoom);
+  const guide = useMuseumGuide(hangings);
 
-  // Pick the AI backend while the visitor reads the landing page; it stays fixed for the visit.
-  useEffect(() => { void chooseProvider(); }, []);
+  // While the visitor reads the landing page: pick the AI backend (fixed for the visit) and
+  // prepare the guide's welcome, so it can play the moment they enter.
+  useEffect(() => {
+    void chooseProvider();
+    guide.prepareWelcome();
+  }, [guide.prepareWelcome]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!started) enterPage("landing"); }, [started]);
 
-  return started ? <Museum /> : <Landing onStart={() => setStarted(true)} />;
+  const start = () => {
+    unlockAudio(); // must happen inside the tap, or phones block the guide's voice
+    setStarted(true);
+  };
+
+  return started ? <Museum hangings={hangings} guide={guide} /> : <Landing onStart={start} />;
 }
 
 function Landing({ onStart }: { onStart: () => void }) {
   return (
     <div className="min-h-screen bg-background text-foreground">
+      <RotateHint />
       <section className="settle mx-auto flex min-h-screen max-w-md flex-col px-6 pb-10 pt-14">
         <span className="font-display text-xl">Whisper</span>
         <h1 className="mt-16 font-display text-5xl leading-none text-balance">Step inside the gallery.</h1>
         <p className="mt-5 text-base text-muted-foreground text-pretty">
-          Three works are waiting for you. Walk up to one and your guide will tell you about it — interrupt any time with a question.
+          Three works are waiting for you. Tap one to walk up to it and your guide will tell you about it — interrupt any time with a question.
         </p>
         <p className="mt-8 text-sm text-muted-foreground">Turn your sound on. Headphones help.</p>
         <div className="mt-auto pt-10">
@@ -52,15 +70,41 @@ function Landing({ onStart }: { onStart: () => void }) {
   );
 }
 
-function Museum() {
-  const [hangings] = useState(hangRoom);
-  const [destination, setDestination] = useState<Wall | null>(null);
+function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }) {
+  const [destination, setDestination] = useState<Destination | null>(null);
   const [viewing, setViewing] = useState<Hanging | null>(null);
+  const walking = destination !== null && viewing === null;
 
   useEffect(() => {
     if (viewing) enterPage("artwork", { artwork: viewing.art.title, wall: viewing.wall });
     else enterPage("museum", { layout: hangings.map((h) => `${h.wall}:${h.art.id}`).join(",") });
   }, [viewing, hangings]);
+
+  // Welcome the visitor as they enter. (Descriptions are written when a work is tapped, to stay
+  // within the AI service's request limits.)
+  useEffect(() => {
+    void guide.playWelcome();
+    return () => guide.stop();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const select = (wall: Wall) => {
+    if (viewing) return;
+    guide.stop(); // the guide goes quiet the moment a painting is chosen
+    guide.warmUp(hangings.find((h) => h.wall === wall)!.art);
+    setDestination(wall);
+  };
+
+  const arrive = (wall: Wall) => {
+    const h = hangings.find((x) => x.wall === wall)!;
+    setViewing(h);
+    void guide.describe(h.art);
+  };
+
+  const back = () => {
+    guide.stop();
+    setViewing(null);
+    setDestination("start"); // walk back to where they came in
+  };
 
   return (
     <div className="fixed inset-0 bg-[#1d1916]">
@@ -68,55 +112,42 @@ function Museum() {
         <MuseumScene
           hangings={hangings}
           destination={destination}
-          onSelect={(wall) => { if (!viewing) setDestination(wall); }}
-          onArrive={(wall) => setViewing(hangings.find((h) => h.wall === wall)!)}
+          onSelect={select}
+          onArrive={arrive}
+          onHome={() => setDestination(null)}
           paused={viewing !== null}
           intro
         />
       </Suspense>
-      {viewing && (
-        <ArtworkView
-          hanging={viewing}
-          onBack={() => { setViewing(null); setDestination(null); }}
-        />
+      {/* Talking to the guide in the room: only while standing still. */}
+      {!walking && !viewing && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
+          <ChatBar onSend={(t) => void guide.say(t, null)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} />
+        </div>
       )}
+      {viewing && <ArtworkView hanging={viewing} guide={guide} onBack={back} />}
     </div>
   );
 }
 
-function ArtworkView({ hanging, onBack }: { hanging: Hanging; onBack: () => void }) {
+// Just the artwork: shown whole, zoomable, with a back button and the chat bar.
+function ArtworkView({ hanging, guide, onBack }: { hanging: Hanging; guide: MuseumGuide; onBack: () => void }) {
   const { art } = hanging;
-  const scroller = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; left: number } | null>(null);
-  // The painting always fills the screen height; anything wider than the screen scrolls sideways
-  // (swipe, or drag with the mouse), starting from the middle.
   return (
-    <section className="settle fixed inset-0 z-10 bg-black">
-      <div
-        ref={scroller}
-        className="flex h-full w-full cursor-grab overflow-x-auto overflow-y-hidden [scrollbar-width:none] active:cursor-grabbing [&::-webkit-scrollbar]:hidden"
-        onPointerDown={(e) => { if (e.pointerType === "mouse") drag.current = { x: e.clientX, left: e.currentTarget.scrollLeft }; }}
-        onPointerMove={(e) => { if (drag.current) e.currentTarget.scrollLeft = drag.current.left - (e.clientX - drag.current.x); }}
-        onPointerUp={() => { drag.current = null; }}
-        onPointerLeave={() => { drag.current = null; }}
-      >
-        <img
-          src={art.image}
-          alt={art.title}
-          draggable={false}
-          onLoad={() => { const s = scroller.current; if (s) s.scrollLeft = (s.scrollWidth - s.clientWidth) / 2; }}
-          className="m-auto h-full w-auto max-w-none select-none"
-        />
+    <section className="settle fixed inset-0 z-20 flex flex-col bg-black">
+      <div className="relative min-h-0 flex-1">
+        <ZoomableImage src={art.image} alt={art.title} />
+        <button
+          onClick={onBack}
+          aria-label="Back to the gallery"
+          className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-black/60"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
       </div>
-      <button
-        onClick={onBack}
-        aria-label="Back to the gallery"
-        className="absolute left-4 top-4 grid size-11 place-items-center rounded-full bg-black/45 text-white backdrop-blur-md ring-1 ring-white/20 transition hover:bg-black/60"
-      >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M15 18l-6-6 6-6" />
-        </svg>
-      </button>
+      <ChatBar key={art.id} onSend={(t) => void guide.say(t, art)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} />
     </section>
   );
 }
