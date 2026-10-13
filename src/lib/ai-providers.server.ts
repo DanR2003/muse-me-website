@@ -9,9 +9,9 @@ const OPENAI_MODEL = "gpt-6-luna";
 const LOVABLE_MODEL = "openai/gpt-6-astra";
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 
-// In order of preference: the Lovable gateway when deployed there, then our own OpenAI key,
-// then Gemini.
-export const PROVIDERS = ["lovable", "openai", "gemini-3.8-flash", "gemini-3.5-flash"] as const;
+// In order of preference: our own OpenAI key (also used by the realtime voice), then the Lovable
+// gateway, then Gemini. Lovable is only a fallback, even when deployed there.
+export const PROVIDERS = ["openai", "lovable", "gemini-3.8-flash", "gemini-3.5-flash"] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
 
 const PROBE_TIMEOUT_MS = 3000;

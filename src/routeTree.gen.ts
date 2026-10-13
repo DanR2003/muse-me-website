@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiGuideRouteImport } from './routes/api/guide'
 import { Route as ApiProviderRouteImport } from './routes/api/provider'
+import { Route as ApiRealtimeSessionRouteImport } from './routes/api/realtime-session'
 import { Route as ApiTranscribeRouteImport } from './routes/api/transcribe'
 import { Route as ApiTtsRouteImport } from './routes/api/tts'
 
@@ -30,6 +31,11 @@ const ApiProviderRoute = ApiProviderRouteImport.update({
   path: '/api/provider',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiRealtimeSessionRoute = ApiRealtimeSessionRouteImport.update({
+  id: '/api/realtime-session',
+  path: '/api/realtime-session',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTranscribeRoute = ApiTranscribeRouteImport.update({
   id: '/api/transcribe',
   path: '/api/transcribe',
@@ -45,6 +51,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/guide': typeof ApiGuideRoute
   '/api/provider': typeof ApiProviderRoute
+  '/api/realtime-session': typeof ApiRealtimeSessionRoute
   '/api/transcribe': typeof ApiTranscribeRoute
   '/api/tts': typeof ApiTtsRoute
 }
@@ -52,6 +59,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/guide': typeof ApiGuideRoute
   '/api/provider': typeof ApiProviderRoute
+  '/api/realtime-session': typeof ApiRealtimeSessionRoute
   '/api/transcribe': typeof ApiTranscribeRoute
   '/api/tts': typeof ApiTtsRoute
 }
@@ -60,20 +68,33 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/api/guide': typeof ApiGuideRoute
   '/api/provider': typeof ApiProviderRoute
+  '/api/realtime-session': typeof ApiRealtimeSessionRoute
   '/api/transcribe': typeof ApiTranscribeRoute
   '/api/tts': typeof ApiTtsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/api/guide' | '/api/provider' | '/api/transcribe' | '/api/tts'
+    | '/'
+    | '/api/guide'
+    | '/api/provider'
+    | '/api/realtime-session'
+    | '/api/transcribe'
+    | '/api/tts'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/guide' | '/api/provider' | '/api/transcribe' | '/api/tts'
+  to:
+    | '/'
+    | '/api/guide'
+    | '/api/provider'
+    | '/api/realtime-session'
+    | '/api/transcribe'
+    | '/api/tts'
   id:
     | '__root__'
     | '/'
     | '/api/guide'
     | '/api/provider'
+    | '/api/realtime-session'
     | '/api/transcribe'
     | '/api/tts'
   fileRoutesById: FileRoutesById
@@ -82,6 +103,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiGuideRoute: typeof ApiGuideRoute
   ApiProviderRoute: typeof ApiProviderRoute
+  ApiRealtimeSessionRoute: typeof ApiRealtimeSessionRoute
   ApiTranscribeRoute: typeof ApiTranscribeRoute
   ApiTtsRoute: typeof ApiTtsRoute
 }
@@ -109,6 +131,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiProviderRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/realtime-session': {
+      id: '/api/realtime-session'
+      path: '/api/realtime-session'
+      fullPath: '/api/realtime-session'
+      preLoaderRoute: typeof ApiRealtimeSessionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/transcribe': {
       id: '/api/transcribe'
       path: '/api/transcribe'
@@ -130,6 +159,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiGuideRoute: ApiGuideRoute,
   ApiProviderRoute: ApiProviderRoute,
+  ApiRealtimeSessionRoute: ApiRealtimeSessionRoute,
   ApiTranscribeRoute: ApiTranscribeRoute,
   ApiTtsRoute: ApiTtsRoute,
 }

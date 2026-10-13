@@ -5,6 +5,7 @@ import { enterPage } from "@/lib/visit-timing";
 import { chooseProvider } from "@/lib/ai-provider";
 import { hangRoom, type Hanging, type Wall } from "@/lib/museum";
 import { unlockAudio } from "@/lib/voice";
+import { unlockRealtimeAudio } from "@/lib/realtime";
 import { useMuseumGuide, type MuseumGuide } from "@/hooks/use-museum-guide";
 import { ChatBar } from "@/components/museum/ChatBar";
 import { ZoomableImage } from "@/components/museum/ZoomableImage";
@@ -42,6 +43,8 @@ function Index() {
 
   const start = () => {
     unlockAudio(); // must happen inside the tap, or phones block the guide's voice
+    unlockRealtimeAudio();
+    guide.connectRealtime(); // asks for the microphone; falls back to the classic voice if it fails
     setStarted(true);
   };
 
@@ -86,7 +89,7 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
 
   const select = (wall: Wall) => {
     if (viewing) return;
-    guide.stop(); // the guide goes quiet the moment a painting is chosen
+    guide.pause(); // the guide goes quiet (and stops listening) the moment a painting is chosen
     guide.warmUp(hangings.find((h) => h.wall === wall)!.art);
     setDestination(wall);
   };
@@ -98,7 +101,7 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
   };
 
   const back = () => {
-    guide.stop();
+    guide.pause();
     if (viewing) guide.prepareReturn(viewing.art); // a "what next" line for when they reach the middle
     setViewing(null);
     setDestination("start"); // walk back to where they came in
@@ -120,7 +123,7 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
       {/* Talking to the guide in the room: only while standing still. */}
       {!walking && !viewing && (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
-          <ChatBar onSend={(t) => void guide.say(t, null)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} />
+          <ChatBar onSend={(t) => void guide.say(t, null)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} live={guide.realtime ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic } : undefined} />
         </div>
       )}
       {viewing && <ArtworkView hanging={viewing} guide={guide} onBack={back} />}
@@ -145,7 +148,7 @@ function ArtworkView({ hanging, guide, onBack }: { hanging: Hanging; guide: Muse
           </svg>
         </button>
       </div>
-      <ChatBar key={art.id} onSend={(t) => void guide.say(t, art)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} />
+      <ChatBar key={art.id} onSend={(t) => void guide.say(t, art)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} live={guide.realtime ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic } : undefined} />
     </section>
   );
 }
