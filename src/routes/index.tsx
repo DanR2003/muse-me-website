@@ -1,3 +1,4 @@
+// @refresh reset — remount on hot reload so changed hook lists never reuse stale hook state.
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
