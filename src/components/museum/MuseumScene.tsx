@@ -7,22 +7,23 @@ import * as THREE from "three";
 import type { Hanging, Wall } from "@/lib/museum";
 import { Visitor, type Motion } from "./Visitor";
 
-// A large room, so the works are small from the entrance and invite walking up to them.
-const HALF_W = 11;
+// A long, narrow gallery made for phones held upright: from the entrance all three works are in
+// view (small, so they invite walking up to them) even with a portrait screen's narrow field of view.
+const HALF_W = 3.5;
 const HALF_D = 12;
 const HEIGHT = 5;
 const HANG_Y = 1.75;
 const STAND_DIST = 3; // how far from a painting the visitor stops
 const START = new THREE.Vector3(0, 0, 6);
-const WALK_SPEED = 5.5; // m/s (brisk, because the room is big)
+const WALK_SPEED = 9; // m/s (brisk, because the room is big)
 const TURN_SPEED = 5; // rad/s
 const ZOOM_SECONDS = 1.1; // camera glide into the painting before the artwork view opens
 
 type Spot = { pos: THREE.Vector3; normal: THREE.Vector3; rotY: number };
 const SPOTS: Record<Wall, Spot> = {
   center: { pos: new THREE.Vector3(0, HANG_Y, -HALF_D + 0.02), normal: new THREE.Vector3(0, 0, 1), rotY: 0 },
-  left: { pos: new THREE.Vector3(-HALF_W + 0.02, HANG_Y, -3), normal: new THREE.Vector3(1, 0, 0), rotY: Math.PI / 2 },
-  right: { pos: new THREE.Vector3(HALF_W - 0.02, HANG_Y, -3), normal: new THREE.Vector3(-1, 0, 0), rotY: -Math.PI / 2 },
+  left: { pos: new THREE.Vector3(-HALF_W + 0.02, HANG_Y, -4), normal: new THREE.Vector3(1, 0, 0), rotY: Math.PI / 2 },
+  right: { pos: new THREE.Vector3(HALF_W - 0.02, HANG_Y, -4), normal: new THREE.Vector3(-1, 0, 0), rotY: -Math.PI / 2 },
 };
 
 // "start" is where the visitor entered; they walk back there after leaving a painting.
@@ -163,8 +164,8 @@ function Gallery({ hangings, destination, onSelect, onArrive, onHome, intro }: M
     if (state.introT >= 0) {
       state.introT += dt;
       const t = state.introT;
-      // left (1.2 rad), hold, right, hold, back to center over ~9 s
-      const keys = [[0, 0], [1.6, 1.15], [3.2, 1.15], [5.4, -1.15], [7.0, -1.15], [8.8, 0]] as const;
+      // a glance left, hold, right, hold, back to center over ~7 s
+      const keys = [[0, 0], [1.4, 0.45], [2.6, 0.45], [4.4, -0.45], [5.6, -0.45], [7.0, 0]] as const;
       let yaw = 0;
       for (let i = 1; i < keys.length; i++) {
         const [t0, y0] = keys[i - 1]!;
@@ -320,9 +321,9 @@ function Room() {
         </group>
       ))}
       {/* ceiling light panels */}
-      {[-8, -4, 0, 4, 8].flatMap((z) => [-5, 5].map((x) => (
+      {[-9, -6, -3, 0, 3, 6, 9].flatMap((z) => [0].map((x) => (
         <mesh key={`${x},${z}`} position={[x, HEIGHT - 0.01, z]} rotation-x={Math.PI / 2}>
-          <planeGeometry args={[6, 0.5]} />
+          <planeGeometry args={[1.4, 2]} />
           <meshBasicMaterial color="#fffaf0" />
         </mesh>
       )))}

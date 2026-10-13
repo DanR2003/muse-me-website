@@ -8,7 +8,6 @@ import { unlockAudio } from "@/lib/voice";
 import { useMuseumGuide, type MuseumGuide } from "@/hooks/use-museum-guide";
 import { ChatBar } from "@/components/museum/ChatBar";
 import { ZoomableImage } from "@/components/museum/ZoomableImage";
-import { RotateHint } from "@/components/museum/RotateHint";
 
 // three.js is large, so the 3D room only loads once the visitor presses Start.
 const MuseumScene = lazy(() => import("@/components/museum/MuseumScene"));
@@ -52,7 +51,6 @@ function Index() {
 function Landing({ onStart }: { onStart: () => void }) {
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <RotateHint />
       <section className="settle mx-auto flex min-h-screen max-w-md flex-col px-6 pb-10 pt-14">
         <h1 className="mt-16 font-display text-5xl leading-none text-balance">A visit into a virtual gallery.</h1>
         <p className="mt-5 text-base text-muted-foreground text-pretty">
