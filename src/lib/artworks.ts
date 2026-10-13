@@ -9,6 +9,13 @@ import number1AAsset from "@/assets/art-number-1a.jpg.asset.json";
 import marilynDiptychAsset from "@/assets/art-marilyn-diptych.jpg.asset.json";
 import whaamAsset from "@/assets/art-whaam.jpg.asset.json";
 
+import pearlEarringAsset from "@/assets/art-pearl-earring.jpg.asset.json";
+import temeraireAsset from "@/assets/art-fighting-temeraire.jpg.asset.json";
+import grandeJatteAsset from "@/assets/art-grande-jatte.jpg.asset.json";
+import childsBathAsset from "@/assets/art-childs-bath.jpg.asset.json";
+import twoSistersAsset from "@/assets/art-two-sisters.jpg.asset.json";
+import dreamAsset from "@/assets/art-the-dream.jpg.asset.json";
+
 export type Artwork = {
   id: string;
   title: string;
@@ -19,7 +26,8 @@ export type Artwork = {
   description: string;
 };
 
-export const artworks: Artwork[] = [
+// Previous collection, preserved for restoration but excluded from the visitor tour.
+export const archivedArtworks: Artwork[] = [
   {
     id: "starry-night",
     title: "The Starry Night",
@@ -114,5 +122,69 @@ export const artworks: Artwork[] = [
     medium: "Acrylic and oil paint on canvas",
     image: whaamAsset.url,
     description: "Inspired by imagery from American war comics, Whaam! depicts a fighter aircraft firing a missile at an enemy plane as a large explosion fills the second panel. Lichtenstein enlarged the visual language of inexpensive comic books, including thick outlines, flat colours, speech bubbles, and printed-looking dots. By transforming a disposable popular image into a monumental painting, he challenged traditional distinctions between fine art, advertising, comics, and mass culture.",
+  },
+];
+
+// Only this collection is used for exhibition previews, tour stops, and guide requests.
+export const artworks: Artwork[] = [
+  {
+    id: "girl-with-a-pearl-earring",
+    title: "Girl with a Pearl Earring",
+    artist: "Johannes Vermeer",
+    year: "c. 1665",
+    medium: "Oil on canvas",
+    image: pearlEarringAsset.url,
+    description:
+      "A young woman turns over her shoulder and meets your gaze. Against a dark background, her blue and yellow turban, softly lit face, and oversized earring seem to emerge into the light. Her lips are slightly parted, as though a conversation has just begun. Johannes Vermeer painted this work around 1665. It belongs to a Dutch genre called a tronie: a study of a character or expression, rather than a commissioned portrait of a named person. The costume and the play of light matter more than the sitter's identity.\nLook closely at the earring. A bright touch of white and a softer reflection below suggest its shape without a carefully drawn outline. The jewel seems solid, yet much of it is an illusion created by light against shadow. Its unusual size has also raised questions about whether it represents a real pearl or an imitation. Notice how the light on the lips and eyes echoes the earring's gleam. These small accents give the still figure a remarkable sense of presence. The painting is in the Mauritshuis in The Hague.",
+  },
+  {
+    id: "the-fighting-temeraire",
+    title: "The Fighting Temeraire",
+    artist: "J. M. W. Turner",
+    year: "1839",
+    medium: "Oil on canvas",
+    image: temeraireAsset.url,
+    description:
+      "A pale sailing ship towers above a small, dark steam tug on the left, while a blazing sunset spreads across the river on the right. J. M. W. Turner painted this scene in 1839, recalling the final journey of the Temeraire the previous year. The warship had served at the Battle of Trafalgar in 1805. Now it was being towed along the Thames to be dismantled for scrap.\nCompare the two vessels. The old ship appears almost ghostly, with tall masts and a delicate web of rigging. The tug is compact and forceful, its funnel sending smoke into the sky. Turner transformed a practical towing operation into a meditation on change, as steam power replaced the age of sail. His version is deliberately imaginative: the Temeraire's masts had already been removed before the real journey. The glowing orange and red sunset can be read as an echo of the ship's fading glory, while cool blues soften its silhouette. Follow the reflections across the water and notice how color carries the emotion of the scene. The painting belongs to the National Gallery in London.",
+  },
+  {
+    id: "a-sunday-on-la-grande-jatte",
+    title: "A Sunday on La Grande Jatte — 1884",
+    artist: "Georges Seurat",
+    year: "1884–1886; border added 1888–1889",
+    medium: "Oil on canvas",
+    image: grandeJatteAsset.url,
+    description:
+      "On a grassy bank of the Seine, people stroll, sit, fish, and shelter under parasols. Georges Seurat worked on this large painting from 1884 to 1886, later adding its painted border. The setting is La Grande Jatte, an island near Paris where city dwellers spent their leisure time. Yet this lively subject has an unusually still, carefully arranged appearance. Many figures stand in profile, their upright bodies repeating across the lawn like figures in a sculpted frieze.\nLook at the woman with a parasol on the right, and then find the small monkey on a leash near her feet. Such details reward a slow examination of the crowd. Seurat planned the composition through numerous studies rather than capturing a single passing moment. His technique, often called pointillism, places small dots and dashes of contrasting colors beside one another. From farther away they blend into forms and luminous surfaces; up close the scene breaks into separate marks. Compare the warm sunlit grass with the cool foreground shade. Color and precise arrangement turn an ordinary Sunday outing into a monumental image of modern life. The work is in the Art Institute of Chicago.",
+  },
+  {
+    id: "the-childs-bath",
+    title: "The Child's Bath",
+    artist: "Mary Cassatt",
+    year: "1893",
+    medium: "Oil on canvas",
+    image: childsBathAsset.url,
+    description:
+      "A woman supports a child on her lap while washing the child's foot in a basin. Both look down at this small, shared task. Mary Cassatt painted The Child's Bath in 1893, making an everyday act of care the center of a carefully constructed composition. The figures' closeness gives the scene warmth without requiring a dramatic gesture or story.\nNotice the viewpoint: you seem to look down from just above their shoulders. The basin, patterned floor, and woman's striped dress tilt toward you, making the space feel shallow. Cassatt's interest in Japanese prints helped shape this high viewpoint and the emphasis on flat areas of pattern. Follow the woman's hands, one steadying the child and the other tending the foot. Their arms draw your attention back to the gentle action at the center. Around them, stripes and floral patterns create a lively surface, while the exposed skin forms quieter areas. The painting invites you to notice how an ordinary routine can express attention and trust. We do not need to know exactly who these people are to recognize the intimacy of their moment. The painting is in the Art Institute of Chicago.",
+  },
+  {
+    id: "two-sisters-on-the-terrace",
+    title: "Two Sisters (On the Terrace)",
+    artist: "Pierre-Auguste Renoir",
+    year: "1881",
+    medium: "Oil on canvas",
+    image: twoSistersAsset.url,
+    description:
+      "Two young figures sit on a terrace beside the Seine, framed by greenery, boats, and a soft spring landscape. Pierre-Auguste Renoir painted this work in 1881 at Chatou, a favorite retreat outside Paris. Despite the title, the models were not sisters. Renoir created the impression of companionship through their placement, the shared setting, and the balance of their poses.\nStart with the older figure's bright red hat above her deep blue clothing. Then look at the younger child's flower-covered hat and the basket of colorful yarn at the lower left. These concentrated patches of color connect the figures to the surrounding garden. Their faces are painted with smoother, more controlled strokes than the loose, shimmering foliage and river behind them. That contrast helps them stand out while keeping the whole scene full of light. The terrace railing provides a firm horizontal line between the people and the changing outdoor world. Renoir's interest here is in the pleasure of looking: clear faces, rich color, and an atmosphere of leisure. The painting was shown at the Impressionist exhibition of 1882 and is now in the Art Institute of Chicago.",
+  },
+  {
+    id: "the-dream",
+    title: "The Dream",
+    artist: "Henri Rousseau",
+    year: "1910",
+    medium: "Oil on canvas",
+    image: dreamAsset.url,
+    description:
+      "A nude woman reclines on a red sofa in the middle of a dense jungle. Oversized leaves, bright flowers, watchful animals, and a partly hidden musician surround her. Henri Rousseau painted The Dream in 1910. The unexpected sofa makes the scene feel familiar and impossible at the same time. Rousseau explained that the woman was dreaming of being transported into the forest and listening to the musician's instrument.\nRousseau was self-taught and never traveled outside France. His tropical world grew from imagination and from sources such as botanical gardens, natural history museums, and the zoo in Paris. Look for the animals' eyes between the leaves, then find the musician almost absorbed into the vegetation. The plants overlap in distinct layers, but the space feels flatter than a realistic landscape. Crisp outlines and repeated leaf shapes make the foliage resemble an elaborate stage set. The woman's pale body and red sofa stand out against the many greens. This combination of precise detail and impossible setting helped make Rousseau an important influence on later Surrealist artists. The painting is in the Museum of Modern Art in New York.",
   },
 ];
