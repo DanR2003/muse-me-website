@@ -52,7 +52,7 @@ You cannot move the visitor. They walk up to a work by tapping it on their scree
 What the visitor has said so far:
 ${notesText(body.notes)}
 ${body.mode === "welcome"
-  ? `Welcome them warmly into the museum at most 100 words. Briefly say where the three works hang. Then kindly ask what genre interests them or what motives of art are interesting to them so you can shape what you tell them. End with a sentence to let them know they can tap any work to look more closely and get more information or ask you a question.`
+  ? `Welcome them warmly to the museum in at most 40 words. Do not introduce, name or describe any of the works. Just let them know they can tap any work to see it more closely and hear about it, and that they can ask you questions at any time.`
   : body.mode === "return"
   ? returnInstructions(body)
   : `Reply in one to three short spoken sentences. If they tell you what they enjoy, thank them warmly, and make a suggestion for which work they might like best, invite them to tap it, or add a fun fact. Answer other questions briefly and kindly.`}`;

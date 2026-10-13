@@ -37,13 +37,14 @@ function Index() {
   // prepare the guide's welcome, so it can play the moment they enter.
   useEffect(() => {
     void chooseProvider();
-    guide.prepareWelcome();
-  }, [guide.prepareWelcome]); // eslint-disable-line react-hooks/exhaustive-deps
+    void fetch("/welcome.mp3").catch(() => {}); // warm the cache so the welcome starts instantly
+  }, []);
   useEffect(() => { if (!started) enterPage("landing"); }, [started]);
 
   const start = () => {
     unlockAudio(); // must happen inside the tap, or phones block the guide's voice
     unlockRealtimeAudio();
+    guide.playWelcome(); // the recorded welcome, started inside the tap
     guide.connectRealtime(); // asks for the microphone; falls back to the classic voice if it fails
     setStarted(true);
   };
@@ -79,13 +80,6 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
     if (viewing) enterPage("artwork", { artwork: viewing.art.title, wall: viewing.wall });
     else enterPage("museum", { layout: hangings.map((h) => `${h.wall}:${h.art.id}`).join(",") });
   }, [viewing, hangings]);
-
-  // Welcome the visitor as they enter. (Descriptions are written when a work is tapped, to stay
-  // within the AI service's request limits.)
-  useEffect(() => {
-    void guide.playWelcome();
-    return () => guide.stop();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const select = (wall: Wall) => {
     if (viewing) return;

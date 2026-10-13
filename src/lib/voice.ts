@@ -165,6 +165,19 @@ export function speak(text: string, onEnd: () => void = () => {}) {
   startSpeech(onEnd).finish(text);
 }
 
+// Plays a pre-recorded clip (e.g. the welcome). If it can't play, the device voice reads the text.
+export function playClip(url: string, fallbackText: string, onEnd: () => void = () => {}) {
+  stopSpeaking();
+  const token = playbackToken;
+  setSpeaking(true);
+  const p = getPlayer();
+  const fallback = () => { if (token === playbackToken) speak(fallbackText, onEnd); };
+  p.onended = () => { if (token !== playbackToken) return; setSpeaking(false); onEnd(); };
+  p.onerror = fallback;
+  p.src = url;
+  p.play().catch(fallback);
+}
+
 // Silences the guide immediately, including anything still queued or being prepared.
 export function stopSpeaking() {
   playbackToken++;

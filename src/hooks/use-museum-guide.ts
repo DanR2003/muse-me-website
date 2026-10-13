@@ -11,7 +11,7 @@ import type { Hanging } from "@/lib/museum";
 import { systemPrompt } from "@/lib/guide-prompts";
 import { RealtimeVoice } from "@/lib/realtime";
 import { markPage } from "@/lib/visit-timing";
-import { fetchVoice, isSpeaking, startSpeech, stopSpeaking, streamGuide, subscribeSpeaking } from "@/lib/voice";
+import { fetchVoice, isSpeaking, playClip, startSpeech, stopSpeaking, streamGuide, subscribeSpeaking } from "@/lib/voice";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -26,10 +26,10 @@ function live(body: Record<string, unknown>, signal: AbortSignal): Live {
 const WHERE = { left: "on your left", center: "straight ahead", right: "on your right" } as const;
 
 // Used when the AI can't be reached, so the visit is never silent.
-function fallbackWelcome(hangings: Hanging[]) {
-  const list = hangings.map((h) => `${WHERE[h.wall]}, ${h.art.title} by ${h.art.artist}`).join("; ");
-  return `Welcome to the gallery. ${list}. Before you choose, what draws you to art — the stories behind a work, colour and light, how it was made, or the artist's life? Tap any painting whenever you're ready.`;
-}
+// The welcome is always the same: this text, pre-recorded in the guide's voice as public/welcome.mp3
+// (re-record it if you change the text).
+export const WELCOME_TEXT = "Welcome to the museum. Tap any work to see it more closely and hear about it, and feel free to ask me a question at any time, or tell me your preferences, I will tell you what could be most interesting for you.";
+const WELCOME_CLIP = "/welcome.mp3";
 function fallbackReturn(hangings: Hanging[], seen: string[]) {
   const next = hangings.find((h) => !seen.includes(h.art.title));
   return next
@@ -66,7 +66,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
   const userMuted = useRef(false); // the visitor switched the microphone off
   const here = useRef<Artwork | null>(null); // the work the visitor is in front of (null: the room)
   const leftWork = useRef<Artwork | null>(null); // the work they just stepped away from
-  const speaking = realtime ? rtSpeaking : deviceSpeaking;
+  const speaking = rtSpeaking || deviceSpeaking; // the welcome clip plays outside the realtime voice
 
   const room = useMemo(
     () => hangings.map((h) => ({ wall: h.wall, title: h.art.title, artist: h.art.artist, year: h.art.year })),
@@ -123,6 +123,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
         });
         rt.current = v;
         setRealtime(true);
+        applyMic(); // the visitor may already be allowed to talk (e.g. the welcome has finished)
         return v;
       } catch (e) {
         console.warn("Realtime voice unavailable, using the classic voice", e);
@@ -130,7 +131,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
       }
     })();
     return rtStart.current;
-  }, [room]);
+  }, [room, applyMic]);
 
   // The realtime voice if it is (or soon will be) connected.
   const realtimeVoice = useCallback(async (waitMs = 8000) => {
@@ -173,27 +174,13 @@ export function useMuseumGuide(hangings: Hanging[]) {
   }, [stop]);
 
   // Started on the landing page so the welcome is written by the time the visitor enters.
-  const prepareWelcome = useCallback(() => {
-    if (welcome.current) return;
-    const w = live({ mode: "welcome", room, notes: [] }, new AbortController().signal);
-    w.done.then((t) => fetchVoice(t)).catch(() => {}); // only does anything with the cloud voice
-    welcome.current = w;
-  }, [room]);
-
-  const playWelcome = useCallback(async () => {
-    setThinking(true);
-    const v = await realtimeVoice();
-    if (v) {
-      here.current = null;
-      v.setInstructions(standing());
-      v.respond(systemPrompt({ mode: "welcome", room, notes: notes.current }));
-      listen(true);
-      return;
-    }
-    prepareWelcome();
-    const text = await sayLive(() => welcome.current!, fallbackWelcome(hangings));
-    if (text) roomTalk.current = [{ role: "assistant", content: text }];
-  }, [prepareWelcome, sayLive, hangings, realtimeVoice, standing, room, listen]);
+  // Call from the Start tap: plays the recorded welcome at once (phones only allow audio to start
+  // from a tap). The visitor can talk to the guide once it has finished.
+  const playWelcome = useCallback(() => {
+    here.current = null;
+    roomTalk.current = [{ role: "assistant", content: WELCOME_TEXT }];
+    playClip(WELCOME_CLIP, WELCOME_TEXT, () => listen(true));
+  }, [listen]);
 
   // The description depends on what the visitor has said, so it's cached per (artwork, notes).
   const description = useCallback((art: Artwork) => {
@@ -278,6 +265,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
       here.current = art;
       v.setInstructions(standing());
       v.userText(q);
+      listen(true);
       return;
     }
     if (art) {
@@ -298,7 +286,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
   }, [sayLive, room, stop, standing]);
 
   return {
-    thinking, speaking, stop, pause, prepareWelcome, playWelcome, warmUp, describe, prepareReturn, speakReturn, say,
+    thinking, speaking, stop, pause, playWelcome, warmUp, describe, prepareReturn, speakReturn, say,
     // realtime voice
     connectRealtime, realtime, micOn, userSpeaking, toggleMic,
   };
