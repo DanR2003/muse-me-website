@@ -1,14 +1,19 @@
-# Welcome to your Lovable project
+# Artful Explorer
+
+I need to user test one of my ideas for a startup. We want to make an audio guide that can personalize the experience of museum visitors. this should be done by asking the user for his preferences and adapting descriptions of art works automatically. the audio guide should also be interactive, so the user can interrupt etc.
+can you make a simple mock up page, i will later provide you with the artwork and generic descriptions. I can give you a chatGPT token that you can use for personalizing the descriptions
 
 This project was built with [Lovable](https://lovable.dev).
 
+**Live app**: https://muse-me-audio.lovable.app
+
 ## Build with Lovable
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+Continue developing this project in the [Lovable editor](https://lovable.dev/projects/1242d917-d602-4c63-be51-933386df15e5).
 
 - **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+- **Stay in sync**: every change made in Lovable is committed straight to this repository.
+- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
 
 ## Development
 
@@ -20,10 +25,3 @@ cd <repository-name>
 npm i
 npm run dev
 ```
-
-## Built with
-
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
