@@ -54,15 +54,14 @@ function Landing({ onStart }: { onStart: () => void }) {
     <div className="min-h-screen bg-background text-foreground">
       <RotateHint />
       <section className="settle mx-auto flex min-h-screen max-w-md flex-col px-6 pb-10 pt-14">
-        <span className="font-display text-xl">Whisper</span>
-        <h1 className="mt-16 font-display text-5xl leading-none text-balance">Step inside the gallery.</h1>
+        <h1 className="mt-16 font-display text-5xl leading-none text-balance">A visit into a virtual gallery.</h1>
         <p className="mt-5 text-base text-muted-foreground text-pretty">
-          Three works are waiting for you. Tap one to walk up to it and your guide will tell you about it — interrupt any time with a question.
+          Imagine you are entering a small gallery when clicking on the button below. Explore artworks in a different way than usual.
         </p>
-        <p className="mt-8 text-sm text-muted-foreground">Turn your sound on. Headphones help.</p>
+        <p className="mt-8 text-sm text-muted-foreground">Sound is required for this experience, you can also use headphones.</p>
         <div className="mt-auto pt-10">
           <Button onClick={onStart} className="h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90">
-            Start <span aria-hidden="true">→</span>
+            Start the Virtual Experience!<span aria-hidden="true">→</span>
           </Button>
         </div>
       </section>
@@ -102,6 +101,7 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
 
   const back = () => {
     guide.stop();
+    if (viewing) guide.prepareReturn(viewing.art); // a "what next" line for when they reach the middle
     setViewing(null);
     setDestination("start"); // walk back to where they came in
   };
@@ -114,7 +114,7 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
           destination={destination}
           onSelect={select}
           onArrive={arrive}
-          onHome={() => setDestination(null)}
+          onHome={() => { setDestination(null); void guide.speakReturn(); }}
           paused={viewing !== null}
           intro
         />

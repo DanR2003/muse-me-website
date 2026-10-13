@@ -4,20 +4,24 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { streamText, type LanguageModel } from "ai";
 
 export const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1";
+// Our own OpenAI key: GPT-6 Luna is the cheapest current model that writes well (~$0.004 per visit).
+const OPENAI_MODEL = "gpt-6-luna";
 const LOVABLE_MODEL = "openai/gpt-6-astra";
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 
-// In order of preference.
-export const PROVIDERS = ["lovable", "gemini-3.8-flash", "gemini-3.5-flash"] as const;
+// In order of preference: the Lovable gateway when deployed there, then our own OpenAI key,
+// then Gemini.
+export const PROVIDERS = ["lovable", "openai", "gemini-3.8-flash", "gemini-3.5-flash"] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
 
 const PROBE_TIMEOUT_MS = 3000;
 
+export function openaiKey() { return process.env["OPENAI_API_KEY"]; }
 export function lovableKey() { return process.env["LOVABLE_API_KEY"]; }
 export function geminiKey() { return process.env["GEMINI_API_KEY"]; }
 
 function configured(id: ProviderId) {
-  return id === "lovable" ? !!lovableKey() : !!geminiKey();
+  return id === "openai" ? !!openaiKey() : id === "lovable" ? !!lovableKey() : !!geminiKey();
 }
 
 // The provider a request asked for, or the first configured one if it named none (or an unusable one).
@@ -31,6 +35,15 @@ export function guideModel(id: ProviderId, fetch?: typeof globalThis.fetch): {
   model: LanguageModel;
   providerOptions: NonNullable<Parameters<typeof streamText>[0]["providerOptions"]>;
 } {
+  if (id === "openai") {
+    const provider = createOpenAI({ apiKey: openaiKey()!, ...(fetch ? { fetch } : {}) });
+    // No reasoning: these are short spoken texts, and thinking tokens would only add cost and delay.
+    // Standard processing tier only, never the pricier "fast"/"priority" tiers.
+    return {
+      model: provider.responses(OPENAI_MODEL),
+      providerOptions: { openai: { store: false, reasoningEffort: "none", serviceTier: "default" } },
+    };
+  }
   if (id === "lovable") {
     const apiKey = lovableKey()!;
     const provider = createOpenAI({

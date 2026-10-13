@@ -1,16 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { GATEWAY_URL, geminiKey, lovableKey, resolveProvider } from "@/lib/ai-providers.server";
+import { GATEWAY_URL, geminiKey, lovableKey, openaiKey, resolveProvider } from "@/lib/ai-providers.server";
 
-const MODEL = "openai/gpt-4o-mini-transcribe";
+// OpenAI-style transcription, either directly with our key or through the Lovable gateway.
+const OPENAI_STT = { url: "https://api.openai.com/v1", model: "gpt-4o-mini-transcribe" };
+const LOVABLE_STT = { url: GATEWAY_URL, model: "openai/gpt-4o-mini-transcribe" };
 
 // Returns "" on any failure: an unusable recording just means "didn't catch that".
-async function transcribeWithLovable(audio: File, key: string): Promise<string> {
+async function transcribeOpenAIStyle(audio: File, key: string, target: { url: string; model: string }): Promise<string> {
   const upstream = new FormData();
   upstream.append("file", audio, audio.name || "question.webm");
-  upstream.append("model", MODEL);
+  upstream.append("model", target.model);
   upstream.append("prompt", "A museum visitor talking to their audio guide, which is called Musi. They may say \"Musi\" before a question.");
   try {
-    const res = await fetch(`${GATEWAY_URL}/audio/transcriptions`, {
+    const res = await fetch(`${target.url}/audio/transcriptions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}` },
       body: upstream,
@@ -78,8 +80,9 @@ export const Route = createFileRoute("/api/transcribe")({
           });
         }
 
-        const text = provider === "lovable"
-          ? await transcribeWithLovable(audio, lovableKey()!)
+        const text =
+          provider === "openai" ? await transcribeOpenAIStyle(audio, openaiKey()!, OPENAI_STT)
+          : provider === "lovable" ? await transcribeOpenAIStyle(audio, lovableKey()!, LOVABLE_STT)
           : await transcribeWithGemini(audio, geminiKey()!, provider);
         return new Response(JSON.stringify({ text }), {
           headers: { "Content-Type": "application/json" },

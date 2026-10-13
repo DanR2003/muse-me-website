@@ -11,12 +11,15 @@ type Msg = { role: "user" | "assistant"; content: string };
 type Work = { title: string; artist: string; year: string };
 
 type Body = {
-  // welcome: greet the visitor in the room; chat: talk in the room;
-  // describe: the audio description of one artwork; ask: a question while viewing it.
-  mode: "welcome" | "chat" | "describe" | "ask";
+  // welcome: greet the visitor in the room; chat: talk in the room; return: a word when they step
+  // back into the room after a work; describe: the audio description of one artwork; ask: a
+  // question while viewing it.
+  mode: "welcome" | "chat" | "return" | "describe" | "ask";
   room?: (Work & { wall: "left" | "center" | "right" })[];
   artwork?: Work & { description: string };
   notes?: string[]; // what the visitor has said so far, to learn their interests
+  seen?: string[]; // titles of the works the visitor has already looked at, in order
+  justLeft?: string; // title of the work they have just stepped away from (return)
   history?: Msg[];
   question?: string;
   provider?: string;
@@ -35,16 +38,30 @@ function notesText(notes: Body["notes"]) {
   return said.length ? said.map((n) => `- "${n}"`).join("\n") : "(nothing yet)";
 }
 
+// What to say when the visitor walks back to the middle of the room after looking at a work.
+function returnInstructions(body: Body): string {
+  const seen = body.seen ?? [];
+  const unseen = (body.room ?? []).filter((w) => !seen.includes(w.title));
+  return `The visitor has just stepped back into the middle of the room after looking at "${body.justLeft}". Works they have already seen: ${seen.map((t) => `"${t}"`).join(", ") || "none"}.
+Say something short and natural as they turn back to the room: one or two spoken sentences, at most 45 words.
+${unseen.length
+  ? `Suggest one work they haven't seen yet as a good next stop (${unseen.map((w) => `"${w.title}", ${WHERE[w.wall]}`).join("; ")}). Pick the one that best fits what they've told you they enjoy, or link it to something in the work they just saw, say where it hangs, and invite them to tap it whenever they like.`
+  : `They have seen all three works. Share one surprising fun fact that links two of the works or their artists, then mention they can tap any work to look again.`}
+Don't repeat anything you've already said in this conversation, and don't start with "Welcome back".`;
+}
+
 function systemPrompt(body: Body): string {
-  if (body.mode === "welcome" || body.mode === "chat") {
+  if (body.mode === "welcome" || body.mode === "chat" || body.mode === "return") {
     return `${SPOKEN}
-The visitor has just stepped into a small gallery room. The works: ${roomText(body.room)}.
+The visitor is in a small gallery room. The works: ${roomText(body.room)}.
 You cannot move the visitor. They walk up to a work by tapping it on their screen; never say you are taking them anywhere.
 What the visitor has said so far:
 ${notesText(body.notes)}
 ${body.mode === "welcome"
-  ? `Welcome them warmly in at most 60 words. Briefly say where the three works hang. Then kindly ask what draws them to art — for example the stories behind a work, colour and light, how it was made, or the artist's life — so you can shape what you tell them. End with that question.`
-  : `Reply in one to three short spoken sentences. If they tell you what they enjoy, thank them warmly, say you'll keep it in mind, and you may suggest which of the three works they might enjoy first and invite them to tap it. If they ask to go to a work, invite them to tap it. Answer other questions briefly and kindly.`}`;
+  ? `Welcome them warmly into the museum at most 100 words. Briefly say where the three works hang. Then kindly ask what genre interests them or what motives of art are interesting to them so you can shape what you tell them. End with a sentence to let them know they can tap any work to look more closely and get more information or ask you a question.`
+  : body.mode === "return"
+  ? returnInstructions(body)
+  : `Reply in one to three short spoken sentences. If they tell you what they enjoy, thank them warmly, and make a suggestion for which work they might like best, invite them to tap it, or add a fun fact. Answer other questions briefly and kindly.`}`;
   }
 
   const a = body.artwork!;
@@ -68,6 +85,8 @@ function messages(body: Body): ModelMessage[] {
       return [{ role: "user", content: "I've just walked into the room." }];
     case "chat":
       return [...(body.history ?? []), { role: "user", content: body.question ?? "" }];
+    case "return":
+      return [...(body.history ?? []), { role: "user", content: "(I step back into the middle of the room.)" }];
     case "describe":
       return [{ role: "user", content: "Tell me about this work." }];
     case "ask":

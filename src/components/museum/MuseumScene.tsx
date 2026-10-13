@@ -7,21 +7,22 @@ import * as THREE from "three";
 import type { Hanging, Wall } from "@/lib/museum";
 import { Visitor, type Motion } from "./Visitor";
 
-const HALF_W = 6;
-const HALF_D = 6;
-const HEIGHT = 4.2;
+// A large room, so the works are small from the entrance and invite walking up to them.
+const HALF_W = 11;
+const HALF_D = 12;
+const HEIGHT = 5;
 const HANG_Y = 1.75;
 const STAND_DIST = 3; // how far from a painting the visitor stops
-const START = new THREE.Vector3(0, 0, 2.2);
-const WALK_SPEED = 3; // m/s
+const START = new THREE.Vector3(0, 0, 6);
+const WALK_SPEED = 5.5; // m/s (brisk, because the room is big)
 const TURN_SPEED = 5; // rad/s
 const ZOOM_SECONDS = 1.1; // camera glide into the painting before the artwork view opens
 
 type Spot = { pos: THREE.Vector3; normal: THREE.Vector3; rotY: number };
 const SPOTS: Record<Wall, Spot> = {
   center: { pos: new THREE.Vector3(0, HANG_Y, -HALF_D + 0.02), normal: new THREE.Vector3(0, 0, 1), rotY: 0 },
-  left: { pos: new THREE.Vector3(-HALF_W + 0.02, HANG_Y, -1.2), normal: new THREE.Vector3(1, 0, 0), rotY: Math.PI / 2 },
-  right: { pos: new THREE.Vector3(HALF_W - 0.02, HANG_Y, -1.2), normal: new THREE.Vector3(-1, 0, 0), rotY: -Math.PI / 2 },
+  left: { pos: new THREE.Vector3(-HALF_W + 0.02, HANG_Y, -3), normal: new THREE.Vector3(1, 0, 0), rotY: Math.PI / 2 },
+  right: { pos: new THREE.Vector3(HALF_W - 0.02, HANG_Y, -3), normal: new THREE.Vector3(-1, 0, 0), rotY: -Math.PI / 2 },
 };
 
 // "start" is where the visitor entered; they walk back there after leaving a painting.
@@ -53,7 +54,7 @@ export default function MuseumScene(props: MuseumSceneProps) {
       className="settle"
       dpr={[1, 2]}
       frameloop={props.paused ? "never" : "always"}
-      camera={{ fov: 60, near: 0.1, far: 40, position: [0, 2.4, 5.8] }}
+      camera={{ fov: 60, near: 0.1, far: 80, position: [0, 2.4, START.z + 3.6] }}
       style={{ touchAction: "none" }}
     >
       <color attach="background" args={["#1d1916"]} />
@@ -319,13 +320,15 @@ function Room() {
         </group>
       ))}
       {/* ceiling light panels */}
-      {[-3, 0, 3].map((z) => (
-        <mesh key={z} position={[0, HEIGHT - 0.01, z]} rotation-x={Math.PI / 2}>
-          <planeGeometry args={[5, 0.5]} />
+      {[-8, -4, 0, 4, 8].flatMap((z) => [-5, 5].map((x) => (
+        <mesh key={`${x},${z}`} position={[x, HEIGHT - 0.01, z]} rotation-x={Math.PI / 2}>
+          <planeGeometry args={[6, 0.5]} />
           <meshBasicMaterial color="#fffaf0" />
         </mesh>
+      )))}
+      {[-7, 0, 7].map((z) => (
+        <pointLight key={z} position={[0, HEIGHT - 0.4, z]} intensity={14} distance={18} decay={1.4} color="#fff3e2" />
       ))}
-      <pointLight position={[0, HEIGHT - 0.4, 0]} intensity={14} distance={14} decay={1.4} color="#fff3e2" />
     </group>
   );
 }
@@ -360,7 +363,7 @@ function makeFloorTexture() {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 6);
+  tex.repeat.set(HALF_W, HALF_D); // about one tile per 2 m, as before
   tex.anisotropy = 8;
   return tex;
 }
