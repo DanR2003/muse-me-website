@@ -328,7 +328,7 @@ function ExhibitionIntro({ number, stops, onEnter }: { number: 1 | 2; stops: Sto
       <div className="mt-10 grid grid-cols-3 gap-2" aria-label={`Artworks in Exhibition ${number}`}>
         {stops.map(({ art }, i) => (
           <div key={`${art.id}-${i}`} className="min-w-0">
-            <img src={art.image} alt={art.title} className="aspect-[3/4] w-full object-cover" />
+            <img src={art.image} alt={art.title} className="aspect-[3/4] w-full bg-ink object-contain" />
             <p className="mt-2 text-xs font-semibold leading-snug">{art.title}</p>
           </div>
         ))}
@@ -695,7 +695,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
           {stop.kind === "generated" && <span className="eyebrow text-primary">Adapted to you</span>}
         </div>
         <div className="mt-4 rounded-[28px] bg-ink p-3">
-          <img src={art.image} alt={art.title} width={1024} height={1280} className="aspect-[4/5] w-full rounded-[20px] object-cover" />
+          <img src={art.image} alt={art.title} width={1024} height={1280} className="aspect-[4/5] w-full rounded-[20px] object-contain" />
         </div>
         {stop.kind === "generated" && (
           <button onClick={() => (listening ? finishListening() : interrupt())} className="mt-5 w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground">
