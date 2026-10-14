@@ -13,9 +13,10 @@ type Props = {
   thinking: boolean;
   speaking: boolean;
   live?: { micOn: boolean; userSpeaking: boolean; toggleMic: () => void } | undefined; // realtime voice
+  suggestions?: string[]; // tappable question starters above the field
 };
 
-export function ChatBar({ onSend, onInterrupt, thinking, speaking, live }: Props) {
+export function ChatBar({ onSend, onInterrupt, thinking, speaking, live, suggestions }: Props) {
   const [draft, setDraft] = useState("");
   const [hint, setHint] = useState("");
   const voice = useVoiceInput(
