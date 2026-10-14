@@ -412,7 +412,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
   const silenceRef = useRef<number | null>(null);
   const startedAtRef = useRef(0);
   const finishRef = useRef(false);
-  const [wakeOn, setWakeOn] = useState(true);
+  const [wakeOn, setWakeOn] = useState(false);
   const [wakeState, setWakeState] = useState<"off" | "loading" | "on" | "blocked" | "unsupported">("off");
 
   const artPayload = { title: art.title, artist: art.artist, year: art.year, description: art.description };
@@ -528,12 +528,18 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
     let node: ScriptProcessorNode | null = null;
     let recognizer: { remove: () => void; acceptWaveform: (b: AudioBuffer) => void } | null = null;
     let lastFire = 0;
+    // Grace period: ignore wake words for the first 2 s after the mic stream
+    // is established.  This prevents the permission-grant speech ("Allow") or
+    // ambient words from immediately triggering the wake word listener.
+    let readyAt = Infinity;
     setWakeState("loading");
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
       } catch { if (!cancelled) setWakeState("blocked"); return; }
       if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
+      // Mark when the mic was acquired so we can ignore the first 2 s.
+      readyAt = Date.now() + 2000;
       let model;
       try { model = await loadWakeModel(); } catch { if (!cancelled) setWakeState("unsupported"); return; }
       if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -545,6 +551,8 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
         const words = text.toLowerCase().split(/\s+/);
         if (!words.some((w) => WAKE_WORDS.includes(w))) return;
         const now = Date.now();
+        // Skip wake words during the grace period after mic init
+        if (now < readyAt) return;
         if (now - lastFire < 2000 || recRef.current) return;
         lastFire = now;
         wakeRef.current();
@@ -674,6 +682,8 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
           setIntro(0);
           if (desc) { setSpeaking(true); speak(desc, () => setSpeaking(false)); }
         } else {
+          // Entering Exhibition 2: do NOT re-enable the wake-word mic if the
+          // user explicitly turned it off during Exhibition 1.
           setIntro(0);
           setIdx(3);
         }
@@ -747,7 +757,7 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     placeholder={listening ? "Listening… speak your question" : transcribing ? "Transcribing…" : "Ask anything about this work"}
-                    className="min-w-0 flex-1 rounded-full bg-background px-4 py-3 text-sm ring-1 ring-border outline-none focus:ring-primary"
+                    className="min-w-0 flex-1 rounded-full bg-background px-4 py-3 text-base ring-1 ring-border outline-none focus:ring-primary"
                   />
                   {transcribing ? (
                     <span className="grid size-11 shrink-0 place-items-center self-center rounded-full bg-background text-xs text-muted-foreground ring-1 ring-border" aria-label="Transcribing">…</span>
