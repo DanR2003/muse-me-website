@@ -389,6 +389,16 @@ function loadWakeModel() {
   return wakeModelPromise;
 }
 
+function artworkSuggestions(art: (typeof artworks)[number]): string[] {
+  return [
+    `Who was ${art.artist}?`,
+    `What's the story behind this?`,
+    `How was this made?`,
+    `What does it symbolize?`,
+    `What makes this special?`,
+  ];
+}
+
 function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; onRetune: () => void; onReady: () => void; hidden: boolean; onFinish: (t: Stop[]) => void }) {
   const [idx, setIdx] = useState(0);
   const [tour] = useState(buildTour);
@@ -751,7 +761,21 @@ function Guide({ prefs, onRetune, onReady, hidden, onFinish }: { prefs: Prefs; o
             </div>
             {asking && (
               <>
-                <form onSubmit={(e) => { e.preventDefault(); ask(draft); }} className="mt-4 flex gap-2">
+                {thread.length === 0 && (
+                  <div className="-mx-1 mt-4 flex gap-2 overflow-x-auto pb-1 px-1" style={{ scrollbarWidth: "none" }}>
+                    {artworkSuggestions(art).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => { void ask(s); }}
+                        className="shrink-0 rounded-full bg-background px-3.5 py-2 text-xs font-medium text-foreground ring-1 ring-border transition hover:ring-primary hover:text-primary active:scale-95"
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <form onSubmit={(e) => { e.preventDefault(); ask(draft); }} className="mt-3 flex gap-2">
                   <input
                     autoFocus
                     value={draft}
