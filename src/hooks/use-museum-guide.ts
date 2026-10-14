@@ -74,12 +74,13 @@ export function useMuseumGuide(hangings: Hanging[]) {
   );
   const work = (a: Artwork) => ({ title: a.title, artist: a.artist, year: a.year, description: a.description });
 
-  // Silence the guide right away and drop any answer that is still on its way.
-  const stop = useCallback(() => {
+  // Silence the guide right away and drop any answer that is still on its way. `forget` (when the
+  // visitor walks away) also removes the cut-off reply from the realtime conversation.
+  const stop = useCallback((forget = false) => {
     current.current?.abort();
     current.current = null;
     stopSpeaking();
-    rt.current?.interrupt();
+    rt.current?.interrupt(forget);
     setRtSpeaking(false);
     setThinking(false);
   }, []);
@@ -141,7 +142,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
   }, []);
 
   // Walking: the guide goes quiet and stops listening.
-  const pause = useCallback(() => { stop(); listen(false); }, [stop, listen]);
+  const pause = useCallback(() => { stop(true); listen(false); }, [stop, listen]);
 
   // Speak a reply sentence by sentence while it is still being written, unless something else
   // happens in the meantime. Resolves with the full text ("" if it was interrupted).

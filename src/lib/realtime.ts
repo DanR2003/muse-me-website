@@ -24,7 +24,9 @@ export function unlockRealtimeAudio() {
 }
 
 export class RealtimeVoice {
-  private responding = false;
+  private output: string[] = []; // conversation items of the reply in progress
+  private forgetNext = false; // drop the next reply we cancel from the conversation
+  private forgotten = new Set<string>(); // items already removed
   private constructor(
     private pc: RTCPeerConnection,
     private dc: RTCDataChannel,
@@ -49,12 +51,24 @@ export class RealtimeVoice {
     voice.setMic(false); // only listen once the guide has something to talk about
 
     dc.addEventListener("message", (e) => {
-      let ev: { type?: string; transcript?: string; response?: { usage?: unknown }; error?: { message?: string; code?: string } };
+      let ev: {
+        type?: string;
+        transcript?: string;
+        item?: { id?: string };
+        response?: { usage?: unknown; status?: string; status_details?: { reason?: string }; output?: { id?: string }[] };
+        error?: { message?: string; code?: string };
+      };
       try { ev = JSON.parse(e.data as string); } catch { return; }
       switch (ev.type) {
-        case "response.created": voice.responding = true; h.onThinking(true); break;
+        case "response.created": voice.output = []; h.onThinking(true); break;
+        case "response.output_item.added": if (ev.item?.id) voice.output.push(ev.item.id); break;
         case "response.done":
-          voice.responding = false;
+          // A reply we cut off on purpose: remove the rest of it too (items that arrived late).
+          if (voice.forgetNext && ev.response?.status_details?.reason === "client_cancelled") {
+            voice.forgetNext = false;
+            voice.forget(ev.response.output?.map((o) => o.id ?? "") ?? []);
+          }
+          voice.output = [];
           h.onThinking(false);
           if (ev.response?.usage) console.log("realtime usage", ev.response.usage);
           break;
@@ -118,10 +132,23 @@ export class RealtimeVoice {
     this.send({ type: "response.create" });
   }
 
-  // Silence the guide immediately and drop the rest of what it was saying.
-  interrupt() {
-    if (this.responding) this.send({ type: "response.cancel" });
+  // Silence the guide immediately and drop the rest of what it was saying. Always cancel: the reply
+  // may already be under way before we have heard that it started (cancelling nothing is harmless).
+  // With `forget`, the cut-off reply is also removed from the conversation, so the next reply (e.g.
+  // about another work) doesn't pick up where this one stopped.
+  interrupt(forget = false) {
+    this.send({ type: "response.cancel" });
     this.send({ type: "output_audio_buffer.clear" });
+    this.forgetNext = forget;
+    if (forget) this.forget(this.output);
+  }
+
+  private forget(ids: string[]) {
+    for (const id of ids) {
+      if (!id || this.forgotten.has(id)) continue;
+      this.forgotten.add(id);
+      this.send({ type: "conversation.item.delete", item_id: id });
+    }
   }
 
   setMic(on: boolean) {
