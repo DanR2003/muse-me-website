@@ -73,6 +73,7 @@ export function ChatBar({ onSend, onInterrupt, thinking, speaking, live, suggest
   if (live) {
     return (
       <div className="pointer-events-auto mx-auto w-full max-w-xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {chips}
         <form
           onSubmit={(e) => { e.preventDefault(); send(); }}
           className="settle flex items-center gap-2 rounded-full bg-black/55 p-1.5 pl-4 ring-1 ring-white/15 backdrop-blur-md"
@@ -118,6 +119,7 @@ export function ChatBar({ onSend, onInterrupt, thinking, speaking, live, suggest
   return (
     <div className="pointer-events-auto mx-auto w-full max-w-xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       {hint && <p className="settle mb-2 text-center text-xs text-white/80 drop-shadow">{hint}</p>}
+      {chips}
       <form
         onSubmit={(e) => { e.preventDefault(); send(); }}
         className="settle flex items-center gap-2 rounded-full bg-black/55 p-1.5 pl-4 ring-1 ring-white/15 backdrop-blur-md"
