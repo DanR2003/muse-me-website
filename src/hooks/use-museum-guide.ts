@@ -63,7 +63,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
   const [userSpeaking, setUserSpeaking] = useState(false);
   const [micOn, setMicOn] = useState(false);
   const wantsListening = useRef(false); // the guide is ready for the visitor to talk
-  const userMuted = useRef(false); // the visitor switched the microphone off
+  const userMuted = useRef(true); // microphone starts off; the visitor unmutes with the mic button
   const here = useRef<Artwork | null>(null); // the work the visitor is in front of (null: the room)
   const leftWork = useRef<Artwork | null>(null); // the work they just stepped away from
   const speaking = rtSpeaking || deviceSpeaking; // the welcome clip plays outside the realtime voice
