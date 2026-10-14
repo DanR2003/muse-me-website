@@ -66,7 +66,7 @@ export function ChatBar({ onSend, onInterrupt, thinking, speaking, live }: Props
             placeholder={live.micOn ? "Just talk, or type…" : "Ask your guide…"}
             aria-label="Message to your guide"
             enterKeyHint="send"
-            className="min-w-0 flex-1 bg-transparent py-2 text-sm text-white placeholder:text-white/55 outline-none"
+            className="min-w-0 flex-1 bg-transparent py-2 text-base text-white placeholder:text-white/55 outline-none"
           />
           {draft.trim() && (
             <button type="submit" aria-label="Send" className="grid size-10 shrink-0 place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/25">
@@ -111,7 +111,7 @@ export function ChatBar({ onSend, onInterrupt, thinking, speaking, live }: Props
           placeholder={voice.listening ? "Listening…" : "Ask your guide…"}
           aria-label="Message to your guide"
           enterKeyHint="send"
-          className="min-w-0 flex-1 bg-transparent py-2 text-sm text-white placeholder:text-white/55 outline-none"
+          className="min-w-0 flex-1 bg-transparent py-2 text-base text-white placeholder:text-white/55 outline-none"
         />
         {draft.trim() && (
           <button type="submit" aria-label="Send" className="grid size-10 shrink-0 place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/25">
