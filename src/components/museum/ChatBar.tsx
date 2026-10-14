@@ -38,6 +38,22 @@ export function ChatBar({ onSend, onInterrupt, thinking, speaking, live, suggest
     onSend(text);
   };
 
+  // Question starters: tappable chips above the field, hidden once the visitor types.
+  const chips = suggestions && suggestions.length > 0 && !draft.trim() && (
+    <div className="settle -mx-1 mb-2 flex gap-2 overflow-x-auto px-1 pb-1" style={{ scrollbarWidth: "none" }}>
+      {suggestions.map((s) => (
+        <button
+          key={s}
+          type="button"
+          onClick={() => { markPage({ used_text: true }); onSend(s); }}
+          className="shrink-0 rounded-full bg-black/55 px-3.5 py-2 text-xs font-medium text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-white/15 active:scale-95"
+        >
+          {s}
+        </button>
+      ))}
+    </div>
+  );
+
   const micPressed = () => {
     setHint("");
     if (live) {
