@@ -1,7 +1,10 @@
-import { artworks, type Artwork } from "@/lib/artworks";
+import { artworks as activeArtworks, archivedArtworks, type Artwork } from "@/lib/artworks";
+
+// The room's works may come from either collection.
+const artworks = [...activeArtworks, ...archivedArtworks];
 
 // The three works hanging in the room. Every visitor sees the same three; only the walls change.
-const ROOM_ARTWORK_IDS = ["starry-night", "water-lilies", "ginevra-de-benci"];
+const ROOM_ARTWORK_IDS = ["girl-with-a-pearl-earring", "the-fighting-temeraire", "a-sunday-on-la-grande-jatte"];
 
 export type Wall = "left" | "center" | "right";
 export const WALLS: Wall[] = ["left", "center", "right"];
