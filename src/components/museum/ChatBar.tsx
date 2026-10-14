@@ -13,9 +13,10 @@ type Props = {
   thinking: boolean;
   speaking: boolean;
   live?: { micOn: boolean; userSpeaking: boolean; toggleMic: () => void } | undefined; // realtime voice
+  suggestions?: string[]; // tappable question starters above the field
 };
 
-export function ChatBar({ onSend, onInterrupt, thinking, speaking, live }: Props) {
+export function ChatBar({ onSend, onInterrupt, thinking, speaking, live, suggestions }: Props) {
   const [draft, setDraft] = useState("");
   const [hint, setHint] = useState("");
   const voice = useVoiceInput(
@@ -37,6 +38,22 @@ export function ChatBar({ onSend, onInterrupt, thinking, speaking, live }: Props
     onSend(text);
   };
 
+  // Question starters: tappable chips above the field, hidden once the visitor types.
+  const chips = suggestions && suggestions.length > 0 && !draft.trim() && (
+    <div className="settle -mx-1 mb-2 flex gap-2 overflow-x-auto px-1 pb-1" style={{ scrollbarWidth: "none" }}>
+      {suggestions.map((s) => (
+        <button
+          key={s}
+          type="button"
+          onClick={() => { markPage({ used_text: true }); onSend(s); }}
+          className="shrink-0 rounded-full bg-black/55 px-3.5 py-2 text-xs font-medium text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-white/15 active:scale-95"
+        >
+          {s}
+        </button>
+      ))}
+    </div>
+  );
+
   const micPressed = () => {
     setHint("");
     if (live) {
@@ -56,6 +73,7 @@ export function ChatBar({ onSend, onInterrupt, thinking, speaking, live }: Props
   if (live) {
     return (
       <div className="pointer-events-auto mx-auto w-full max-w-xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {chips}
         <form
           onSubmit={(e) => { e.preventDefault(); send(); }}
           className="settle flex items-center gap-2 rounded-full bg-black/55 p-1.5 pl-4 ring-1 ring-white/15 backdrop-blur-md"
@@ -101,6 +119,7 @@ export function ChatBar({ onSend, onInterrupt, thinking, speaking, live }: Props
   return (
     <div className="pointer-events-auto mx-auto w-full max-w-xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       {hint && <p className="settle mb-2 text-center text-xs text-white/80 drop-shadow">{hint}</p>}
+      {chips}
       <form
         onSubmit={(e) => { e.preventDefault(); send(); }}
         className="settle flex items-center gap-2 rounded-full bg-black/55 p-1.5 pl-4 ring-1 ring-white/15 backdrop-blur-md"

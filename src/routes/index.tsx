@@ -118,13 +118,26 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
       {/* Talking to the guide in the room: only while standing still. */}
       {!walking && !viewing && (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
-          <ChatBar onSend={(t) => void guide.say(t, null)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} live={guide.realtime ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic } : undefined} />
+          <ChatBar suggestions={ROOM_SUGGESTIONS} onSend={(t) => void guide.say(t, null)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} live={guide.realtime ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic } : undefined} />
         </div>
       )}
       {viewing && <ArtworkView hanging={viewing} guide={guide} onBack={back} />}
     </div>
   );
 }
+
+// Question starters: a few things a visitor might want to ask about the painting in front of them.
+function artworkSuggestions(art: { artist: string }): string[] {
+  return [
+    `Who was ${art.artist}?`,
+    "What's the story behind this?",
+    "How was this made?",
+    "What does it symbolize?",
+    "What makes this special?",
+  ];
+}
+
+const ROOM_SUGGESTIONS = ["Which painting should I see first?", "Tell me about this gallery", "How long does a visit take?"];
 
 // Just the artwork: shown whole, zoomable, with a back button and the chat bar.
 function ArtworkView({ hanging, guide, onBack }: { hanging: Hanging; guide: MuseumGuide; onBack: () => void }) {
@@ -143,7 +156,7 @@ function ArtworkView({ hanging, guide, onBack }: { hanging: Hanging; guide: Muse
           </svg>
         </button>
       </div>
-      <ChatBar key={art.id} onSend={(t) => void guide.say(t, art)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} live={guide.realtime ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic } : undefined} />
+      <ChatBar key={art.id} suggestions={artworkSuggestions(art)} onSend={(t) => void guide.say(t, art)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} live={guide.realtime ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic } : undefined} />
     </section>
   );
 }
