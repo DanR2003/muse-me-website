@@ -5,6 +5,14 @@ can you make a simple mock up page, i will later provide you with the artwork an
 
 This project was built with [Lovable](https://lovable.dev).
 
+The `usability-demo` branch includes Realtime Mini voice, visit memory, and
+background museum research delivered as quiet cue cards. See
+[Realtime setup and cue-card flow](docs/realtime-cue-cards.md). Configure the
+server key in ignored `.env.local`, using `.env.example` as a reference.
+
+Team handoff, outstanding behavior changes, and acceptance test scenarios:
+[Handoff and testing](docs/handoff-and-testing.md).
+
 **Live app**: https://muse-me-audio.lovable.app
 
 ## Build with Lovable

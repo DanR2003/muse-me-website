@@ -2,13 +2,14 @@
 // (or 20 s), then transcribes it on the server and hands back the text.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getProvider } from "@/lib/ai-provider";
+import { monitorHeaders } from "@/lib/guide-monitor-browser";
 
 async function transcribe(blob: Blob): Promise<string> {
   const fd = new FormData();
   const ext = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
   fd.append("audio", blob, `question.${ext}`);
   fd.append("provider", (await getProvider()) ?? "");
-  const res = await fetch("/api/transcribe", { method: "POST", body: fd });
+  const res = await fetch("/api/transcribe", { method: "POST", body: fd, headers: monitorHeaders() });
   if (!res.ok) return "";
   const data = (await res.json()) as { text?: string };
   return (data.text ?? "").trim();

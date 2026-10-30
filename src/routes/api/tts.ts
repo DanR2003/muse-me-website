@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { monitoredFetch, requestTrace } from "@/lib/guide-monitor.server";
 
 // Gemini TTS returns raw PCM (16-bit, 24kHz, mono); wrap it in a WAV header.
 function pcmToWav(pcm: Uint8Array, sampleRate = 24000): Uint8Array {
@@ -40,9 +41,10 @@ export const Route = createFileRoute("/api/tts")({
         // Gemini occasionally returns no audio for a piece of text; try twice, and never
         // fail the request (the browser falls back to the device voice on 204).
         let b64: string | undefined;
+        const trace = requestTrace(request);
         for (let attempt = 0; attempt < 2 && !b64; attempt++) {
           try {
-            const res = await fetch(
+            const res = await monitoredFetch(trace, "tts",
               "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
               {
                 method: "POST",

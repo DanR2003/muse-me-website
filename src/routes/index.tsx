@@ -6,9 +6,9 @@ import { enterPage } from "@/lib/visit-timing";
 import { chooseProvider } from "@/lib/ai-provider";
 import { hangRoom, type Hanging, type Wall } from "@/lib/museum";
 import { unlockAudio } from "@/lib/voice";
-import { unlockRealtimeAudio } from "@/lib/realtime";
 import { useMuseumGuide, type MuseumGuide } from "@/hooks/use-museum-guide";
 import { ChatBar } from "@/components/museum/ChatBar";
+import { RealtimeControls } from "@/components/museum/RealtimeControls";
 import { ZoomableImage } from "@/components/museum/ZoomableImage";
 
 // three.js is large, so the 3D room only loads once the visitor presses Start.
@@ -19,7 +19,10 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Whisper — Personal Museum Audio Guide" },
-      { name: "description", content: "Walk into a small gallery and let an AI guide talk you through the art." },
+      {
+        name: "description",
+        content: "Walk into a small gallery and let an AI guide talk you through the art.",
+      },
       { property: "og:title", content: "Whisper — Personal Museum Audio Guide" },
       { property: "og:description", content: "An immersive, conversational museum audio guide." },
       { property: "og:type", content: "website" },
@@ -40,31 +43,65 @@ function Index() {
     void chooseProvider();
     void fetch("/welcome.mp3").catch(() => {}); // warm the cache so the welcome starts instantly
   }, []);
-  useEffect(() => { if (!started) enterPage("landing"); }, [started]);
+  useEffect(() => {
+    if (!started) enterPage("landing");
+  }, [started]);
 
-  const start = () => {
-    unlockAudio(); // must happen inside the tap, or phones block the guide's voice
-    unlockRealtimeAudio();
-    guide.playWelcome(); // the recorded welcome, started inside the tap
-    guide.connectRealtime(); // asks for the microphone; falls back to the classic voice if it fails
+  const start = (withRealtime = false) => {
+    if (withRealtime) unlockAudio(); // only an explicit voice choice unlocks audio
+    if (withRealtime) void guide.connectRealtime();
+    else guide.playWelcome();
     setStarted(true);
   };
 
-  return started ? <Museum hangings={hangings} guide={guide} /> : <Landing onStart={start} />;
+  return started ? (
+    <Museum hangings={hangings} guide={guide} />
+  ) : (
+    <Landing onStart={() => start()} onStartRealtime={() => start(true)} />
+  );
 }
 
-function Landing({ onStart }: { onStart: () => void }) {
+function Landing({
+  onStart,
+  onStartRealtime,
+}: {
+  onStart: () => void;
+  onStartRealtime: () => void;
+}) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <section className="settle mx-auto flex min-h-screen max-w-md flex-col px-6 pb-10 pt-14">
-        <h1 className="mt-16 font-display text-5xl leading-none text-balance">A visit into a virtual gallery.</h1>
+        <h1 className="mt-16 font-display text-5xl leading-none text-balance">
+          A visit into a virtual gallery.
+        </h1>
         <p className="mt-5 text-base text-muted-foreground text-pretty">
-          Imagine you are entering a small gallery when clicking on the button below. Explore artworks in a different way than usual.
+          Imagine you are entering a small gallery when clicking on the button below. Explore
+          artworks in a different way than usual.
         </p>
-        <p className="mt-8 text-sm text-muted-foreground">Sound is required for this experience, you can also use headphones.</p>
+        <p className="mt-8 text-sm text-muted-foreground">
+          Explore silently with text, or enable voice for a spoken tour. Headphones are recommended
+          for voice.
+        </p>
+        <a
+          href="/monitor"
+          target="_blank"
+          rel="noreferrer"
+          className="mt-5 text-sm underline underline-offset-4"
+        >
+          Open AI monitor ↗
+        </a>
         <div className="mt-auto pt-10">
-          <Button onClick={onStart} className="h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90">
-            Start the Virtual Experience!<span aria-hidden="true">→</span>
+          <Button
+            onClick={onStartRealtime}
+            className="mb-3 h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+          >
+            Enter with voice
+          </Button>
+          <Button
+            onClick={onStart}
+            className="h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+          >
+            Enter without voice<span aria-hidden="true">→</span>
           </Button>
         </div>
       </section>
@@ -84,8 +121,9 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
 
   const select = (wall: Wall) => {
     if (viewing) return;
-    guide.pause(); // the guide goes quiet (and stops listening) the moment a painting is chosen
-    guide.warmUp(hangings.find((h) => h.wall === wall)!.art);
+    const art = hangings.find((h) => h.wall === wall)!.art;
+    guide.approach(art);
+    guide.warmUp(art);
     setDestination(wall);
   };
 
@@ -96,7 +134,6 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
   };
 
   const back = () => {
-    guide.pause();
     if (viewing) guide.prepareReturn(viewing.art); // a "what next" line for when they reach the middle
     setViewing(null);
     setDestination("start"); // walk back to where they came in
@@ -104,21 +141,49 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
 
   return (
     <div className="fixed inset-0 bg-[#1d1916]">
-      <Suspense fallback={<div className="grid h-full place-items-center"><span className="size-2 animate-pulse rounded-full bg-primary" /></div>}>
+      <Suspense
+        fallback={
+          <div className="grid h-full place-items-center">
+            <span className="size-2 animate-pulse rounded-full bg-primary" />
+          </div>
+        }
+      >
         <MuseumScene
           hangings={hangings}
           destination={destination}
           onSelect={select}
           onArrive={arrive}
-          onHome={() => { setDestination(null); void guide.speakReturn(); }}
+          onHome={() => {
+            setDestination(null);
+            void guide.speakReturn();
+          }}
           paused={viewing !== null}
           intro
         />
       </Suspense>
-      {/* Talking to the guide in the room: only while standing still. */}
-      {!walking && !viewing && (
+      {/* Keep the live voice controls visible while walking; navigation never pauses audio. */}
+      {!viewing && (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
-          <ChatBar suggestions={ROOM_SUGGESTIONS} onSend={(t) => void guide.say(t, null)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} live={guide.realtime ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic } : undefined} />
+          <GuideRealtimeControls guide={guide} />
+          {!walking && (
+            <ChatBar
+              suggestions={ROOM_SUGGESTIONS}
+              onSend={(t) => void guide.say(t, null)}
+              onInterrupt={guide.stop}
+              thinking={guide.thinking}
+              speaking={guide.speaking}
+              voiceEnabled={guide.voiceEnabled && guide.realtime}
+              live={
+                guide.realtime
+                  ? {
+                      micOn: guide.micOn,
+                      userSpeaking: guide.userSpeaking,
+                      toggleMic: guide.toggleMic,
+                    }
+                  : undefined
+              }
+            />
+          )}
         </div>
       )}
       {viewing && <ArtworkView hanging={viewing} guide={guide} onBack={back} />}
@@ -137,10 +202,39 @@ function artworkSuggestions(art: { artist: string }): string[] {
   ];
 }
 
-const ROOM_SUGGESTIONS = ["Which painting should I see first?", "Tell me about this gallery", "How long does a visit take?"];
+const ROOM_SUGGESTIONS = [
+  "Which painting should I see first?",
+  "Tell me about this gallery",
+  "How long does a visit take?",
+];
+
+function GuideRealtimeControls({ guide }: { guide: MuseumGuide }) {
+  return (
+    <RealtimeControls
+      status={guide.realtimeStatus}
+      voiceEnabled={guide.voiceEnabled}
+      caption={guide.caption}
+      error={guide.realtimeError}
+      connectionDetail={guide.connectionDetail}
+      micOn={guide.micOn}
+      researching={guide.researching}
+      researchError={guide.researchError}
+      onEnable={() => void guide.connectRealtime()}
+      onDisable={guide.disconnectRealtime}
+    />
+  );
+}
 
 // Just the artwork: shown whole, zoomable, with a back button and the chat bar.
-function ArtworkView({ hanging, guide, onBack }: { hanging: Hanging; guide: MuseumGuide; onBack: () => void }) {
+function ArtworkView({
+  hanging,
+  guide,
+  onBack,
+}: {
+  hanging: Hanging;
+  guide: MuseumGuide;
+  onBack: () => void;
+}) {
   const { art } = hanging;
   return (
     <section className="settle fixed inset-0 z-20 flex flex-col bg-black">
@@ -151,12 +245,36 @@ function ArtworkView({ hanging, guide, onBack }: { hanging: Hanging; guide: Muse
           aria-label="Back to the gallery"
           className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-black/60"
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <path d="M15 18l-6-6 6-6" />
           </svg>
         </button>
       </div>
-      <ChatBar key={art.id} suggestions={artworkSuggestions(art)} onSend={(t) => void guide.say(t, art)} onInterrupt={guide.stop} thinking={guide.thinking} speaking={guide.speaking} live={guide.realtime ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic } : undefined} />
+      <GuideRealtimeControls guide={guide} />
+      <ChatBar
+        key={art.id}
+        suggestions={artworkSuggestions(art)}
+        onSend={(t) => void guide.say(t, art)}
+        onInterrupt={guide.stop}
+        thinking={guide.thinking}
+        speaking={guide.speaking}
+        voiceEnabled={guide.voiceEnabled && guide.realtime}
+        live={
+          guide.realtime
+            ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic }
+            : undefined
+        }
+      />
     </section>
   );
 }

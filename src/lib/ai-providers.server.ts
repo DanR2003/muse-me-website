@@ -2,6 +2,7 @@
 // sends the answer with every guide/transcribe request, so a visit never switches mid-way.
 import { createOpenAI } from "@ai-sdk/openai";
 import { streamText, type LanguageModel } from "ai";
+import { monitorServer, errorDetails, type Trace } from "./guide-monitor.server";
 
 export const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1";
 // Our own OpenAI key: GPT-6 Luna is the cheapest current model that writes well (~$0.004 per visit).
@@ -71,18 +72,27 @@ export function guideModel(id: ProviderId, fetch?: typeof globalThis.fetch): {
 
 // True if the provider accepts a request within the time limit. The reply itself isn't awaited:
 // the stream's first step only begins once the provider has answered the request successfully.
-async function probe(id: ProviderId): Promise<boolean> {
+async function probe(id: ProviderId, trace: Trace): Promise<boolean> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
   try {
     const { model, providerOptions } = guideModel(id);
+    const modelId = typeof model === "string" ? model : model.modelId;
+    monitorServer(trace, "provider-probe", "request", { prompt: "Reply with OK.", providerOptions }, { model: modelId });
     const result = streamText({ model, providerOptions, prompt: "Reply with OK.", maxRetries: 0, abortSignal: ctrl.signal });
     for await (const part of result.fullStream) {
-      if (part.type === "error" || part.type === "abort") return false;
-      if (part.type === "start-step" || part.type === "text-delta") return true;
+      if (part.type === "error" || part.type === "abort") {
+        monitorServer(trace, "provider-probe", "error", part, { model: modelId, level: "error" });
+        return false;
+      }
+      if (part.type === "start-step" || part.type === "text-delta") {
+        monitorServer(trace, "provider-probe", "available", { firstEvent: part, note: "Probe aborted after first successful event to avoid generating unused text." }, { model: modelId });
+        return true;
+      }
     }
     return false;
-  } catch {
+  } catch (error) {
+    monitorServer(trace, "provider-probe", "error", errorDetails(error), { level: "error" });
     return false;
   } finally {
     clearTimeout(timer);
@@ -91,9 +101,9 @@ async function probe(id: ProviderId): Promise<boolean> {
 }
 
 // Probes every configured provider at once and returns the most preferred one that answered.
-export async function chooseProvider(): Promise<ProviderId | null> {
+export async function chooseProvider(trace: Trace): Promise<ProviderId | null> {
   const ids = PROVIDERS.filter(configured);
-  const ok = await Promise.all(ids.map(probe));
+  const ok = await Promise.all(ids.map((id) => probe(id, trace)));
   const chosen = ids.find((_, i) => ok[i]) ?? null;
   console.log("ai provider check:", ids.map((id, i) => `${id}=${ok[i] ? "ok" : "failed"}`).join(" "), "→", chosen);
   return chosen;

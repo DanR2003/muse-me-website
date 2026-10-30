@@ -5,13 +5,45 @@
 // Two ways of talking: the realtime voice (OpenAI realtime model over a live connection: the
 // visitor just speaks, and can interrupt) when it connects, otherwise the classic chain (text
 // model, then the device voice; the visitor taps the mic to speak).
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Artwork } from "@/lib/artworks";
 import type { Hanging } from "@/lib/museum";
 import { systemPrompt } from "@/lib/guide-prompts";
-import { RealtimeVoice } from "@/lib/realtime";
+import {
+  RealtimeVoice,
+  requestRealtimeMicrophone,
+  unlockRealtimeAudio,
+  type RealtimeHandlers,
+} from "@/lib/realtime";
+import {
+  realtimeErrorMessage,
+  type RealtimeStatus,
+  type RealtimeConnectionPhase,
+} from "@/lib/realtime-status";
+import { GuideMemory } from "@/lib/guide-memory";
+import { ContextLoop } from "@/lib/context-loop";
+import { contextToolResult } from "@/lib/context-tool";
+import { curatorCards, formatCueCards, formatVisit } from "@/lib/guide-context";
 import { markPage } from "@/lib/visit-timing";
-import { fetchVoice, isSpeaking, playClip, startSpeech, stopSpeaking, streamGuide, subscribeSpeaking } from "@/lib/voice";
+import { monitorHeaders, monitorClient } from "@/lib/guide-monitor-browser";
+import { artworkPosition } from "@/lib/artwork-position";
+import {
+  preferredVoiceTransport,
+  rememberVoiceTransport,
+  prepareRealtimeStart,
+  RealtimeStartupError,
+  type RealtimeCredentials,
+} from "@/lib/realtime-startup";
+import {
+  fetchVoice,
+  isSpeaking,
+  playClip,
+  startSpeech,
+  stopSpeaking,
+  streamGuide,
+  subscribeSpeaking,
+  waitForSpeechEnd,
+} from "@/lib/voice";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -19,7 +51,14 @@ type Msg = { role: "user" | "assistant"; content: string };
 type Live = { text: string; listeners: Set<(t: string) => void>; done: Promise<string> };
 function live(body: Record<string, unknown>, signal: AbortSignal): Live {
   const l: Live = { text: "", listeners: new Set(), done: Promise.resolve("") };
-  l.done = streamGuide(body, (t) => { l.text = t; l.listeners.forEach((f) => f(t)); }, signal);
+  l.done = streamGuide(
+    body,
+    (t) => {
+      l.text = t;
+      l.listeners.forEach((f) => f(t));
+    },
+    signal,
+  );
   return l;
 }
 
@@ -28,7 +67,8 @@ const WHERE = { left: "on your left", center: "straight ahead", right: "on your 
 // Used when the AI can't be reached, so the visit is never silent.
 // The welcome is always the same: this text, pre-recorded in the guide's voice as public/welcome.mp3
 // (re-record it if you change the text).
-export const WELCOME_TEXT = "Welcome to the museum. Tap any work to see it more closely and hear about it, and feel free to ask me a question at any time, or tell me your preferences, I will tell you what could be most interesting for you.";
+export const WELCOME_TEXT =
+  "Welcome to the museum. Tap any work to see it more closely and hear about it, and feel free to ask me a question at any time, or tell me your preferences, I will tell you what could be most interesting for you.";
 const WELCOME_CLIP = "/welcome.mp3";
 function fallbackReturn(hangings: Hanging[], seen: string[]) {
   const next = hangings.find((h) => !seen.includes(h.art.title));
@@ -37,9 +77,14 @@ function fallbackReturn(hangings: Hanging[], seen: string[]) {
     : "You've seen all three works now. Tap any of them to take another look.";
 }
 function fallbackDescription(art: Artwork) {
-  const sentences = art.description.replace(/\s+/g, " ").match(/[^.!?]+[.!?]+/g) ?? [art.description];
+  const sentences = art.description.replace(/\s+/g, " ").match(/[^.!?]+[.!?]+/g) ?? [
+    art.description,
+  ];
   let out = "";
-  for (const s of sentences) { if ((out + s).length > 650) break; out += s; }
+  for (const s of sentences) {
+    if ((out + s).length > 650) break;
+    out += s;
+  }
   return out.trim() || art.description.slice(0, 650);
 }
 
@@ -53,30 +98,136 @@ export function useMuseumGuide(hangings: Hanging[]) {
   const comingBack = useRef<Live | null>(null); // what to say when they reach the middle of the room
   const current = useRef<AbortController | null>(null);
   const [thinking, setThinking] = useState(false);
+  const voiceMode = useRef(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [caption, setCaption] = useState("");
+  const navigationSpeech = useRef<{
+    artworkId: string;
+    revision: number;
+    job: Promise<boolean>;
+  } | null>(null);
+  const [researching, setResearching] = useState(false);
+  const [researchError, setResearchError] = useState("");
+  const researchJobs = useRef(new Set<symbol>());
+  const memory = useRef(new GuideMemory());
+  const contextLoop = useRef<ContextLoop | null>(null);
+  const sceneRevision = useRef(0);
+  const answerRequest = useRef(0);
+  const replyArtwork = useRef<string | null>(null);
+  const mounted = useRef(true);
   const deviceSpeaking = useSyncExternalStore(subscribeSpeaking, isSpeaking, () => false);
 
   // Realtime voice state.
   const rt = useRef<RealtimeVoice | null>(null);
   const rtStart = useRef<Promise<RealtimeVoice | null> | null>(null);
+  const connectionAttempt = useRef(0);
+  const connectionAbort = useRef<AbortController | null>(null);
+  const preferSocket = useRef<boolean | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>("off");
+  const [realtimeError, setRealtimeError] = useState("");
+  const [connectionDetail, setConnectionDetail] = useState("");
   const [realtime, setRealtime] = useState(false);
   const [rtSpeaking, setRtSpeaking] = useState(false);
   const [userSpeaking, setUserSpeaking] = useState(false);
   const [micOn, setMicOn] = useState(false);
   const wantsListening = useRef(false); // the guide is ready for the visitor to talk
-  const userMuted = useRef(true); // microphone starts off; the visitor unmutes with the mic button
+  const userMuted = useRef(true); // the explicit Realtime button enables the microphone
   const here = useRef<Artwork | null>(null); // the work the visitor is in front of (null: the room)
+  const approaching = useRef(false);
+  const visitorAction = useRef<{ type: string; artworkId: string | null; at: string } | null>(null);
   const leftWork = useRef<Artwork | null>(null); // the work they just stepped away from
   const speaking = rtSpeaking || deviceSpeaking; // the welcome clip plays outside the realtime voice
 
   const room = useMemo(
-    () => hangings.map((h) => ({ wall: h.wall, title: h.art.title, artist: h.art.artist, year: h.art.year })),
+    () =>
+      hangings.map((h) => ({
+        id: h.art.id,
+        ...artworkPosition(h.wall),
+        title: h.art.title,
+        artist: h.art.artist,
+        year: h.art.year,
+        description: h.art.description,
+      })),
     [hangings],
   );
-  const work = (a: Artwork) => ({ title: a.title, artist: a.artist, year: a.year, description: a.description });
+  const work = useCallback(
+    (a: Artwork) => ({
+      id: a.id,
+      ...artworkPosition(
+        hangings.find((h) => h.art.id === a.id)?.wall ?? "center",
+        here.current?.id === a.id && !approaching.current,
+      ),
+      title: a.title,
+      artist: a.artist,
+      year: a.year,
+      description: a.description,
+    }),
+    [hangings],
+  );
+
+  const syncContext = useCallback(async () => {
+    const v = rt.current;
+    if (!v) return;
+    const a = here.current;
+    await Promise.all([
+      v.setContext(
+        "scene",
+        JSON.stringify({
+          activeArtworkId: a?.id ?? null,
+          location: a
+            ? approaching.current
+              ? "approaching artwork"
+              : "viewing artwork"
+            : "gallery room",
+          visitorAction: visitorAction.current,
+          artwork: a ? work(a) : null,
+          room,
+          cueCards: a
+            ? JSON.parse(formatCueCards(memory.current.cards, a.id))
+            : hangings.flatMap((h) => JSON.parse(formatCueCards(memory.current.cards, h.art.id))),
+        }),
+      ),
+      v.setContext("visit", formatVisit(memory.current.messages, memory.current.seen)),
+    ]);
+  }, [hangings, room, work]);
+
+  useEffect(() => {
+    mounted.current = true;
+    memory.current.restore();
+    notes.current = memory.current.notes();
+    seen.current = hangings
+      .filter((h) => memory.current.seen.includes(h.art.id))
+      .map((h) => h.art.title);
+    for (const h of hangings) memory.current.addCards(curatorCards(h.art));
+    const loop = new ContextLoop(memory.current, () => {
+      void syncContext().catch(() => {});
+    });
+    contextLoop.current = loop;
+    const cancelConnection = () => {
+      connectionAttempt.current++;
+      connectionAbort.current?.abort();
+      rtStart.current = null;
+    };
+    return () => {
+      mounted.current = false;
+      cancelConnection();
+      loop.dispose();
+      current.current?.abort();
+      rt.current?.close();
+      rt.current = null;
+      stopSpeaking();
+    };
+  }, [hangings, syncContext]);
 
   // Silence the guide right away and drop any answer that is still on its way. `forget` (when the
   // visitor walks away) also removes the cut-off reply from the realtime conversation.
   const stop = useCallback((forget = false) => {
+    if (researchJobs.current.size) {
+      sceneRevision.current++;
+      contextLoop.current?.beginTurn();
+    }
+    researchJobs.current.clear();
+    setResearching(false);
     current.current?.abort();
     current.current = null;
     stopSpeaking();
@@ -88,12 +239,21 @@ export function useMuseumGuide(hangings: Hanging[]) {
   // ---- Realtime voice ----
 
   const applyMic = useCallback(() => {
-    const on = wantsListening.current && !userMuted.current;
+    const on = voiceMode.current && !!rt.current && wantsListening.current && !userMuted.current;
     rt.current?.setMic(on);
     setMicOn(on);
   }, []);
-  const listen = useCallback((on: boolean) => { wantsListening.current = on; applyMic(); }, [applyMic]);
-  const toggleMic = useCallback(() => { userMuted.current = !userMuted.current; applyMic(); }, [applyMic]);
+  const listen = useCallback(
+    (on: boolean) => {
+      wantsListening.current = on;
+      applyMic();
+    },
+    [applyMic],
+  );
+  const toggleMic = useCallback(() => {
+    userMuted.current = !userMuted.current;
+    applyMic();
+  }, [applyMic]);
 
   // The standing instructions for the realtime voice: about the work in front of the visitor, or
   // about the room, always with what they have said so far.
@@ -102,77 +262,380 @@ export function useMuseumGuide(hangings: Hanging[]) {
     return a
       ? systemPrompt({ mode: "ask", artwork: work(a), notes: notes.current })
       : systemPrompt({ mode: "chat", room, notes: notes.current });
-  }, [room]);
+  }, [room, work]);
 
-  // Called from the Start tap: asks for the microphone and opens the live connection.
+  // Called only from an explicit Realtime button. A successful click also unmutes the mic.
   const connectRealtime = useCallback(() => {
-    rtStart.current ??= (async () => {
+    voiceMode.current = true;
+    setVoiceEnabled(true);
+    if (rt.current) {
+      userMuted.current = false;
+      wantsListening.current = true;
+      applyMic();
+      return Promise.resolve(rt.current);
+    }
+    if (rtStart.current) return rtStart.current;
+    unlockRealtimeAudio();
+    current.current?.abort();
+    stopSpeaking();
+    setThinking(false);
+    setRealtimeStatus("connecting");
+    setRealtimeError("");
+    setResearchError("");
+    userMuted.current = false;
+    wantsListening.current = true;
+    const attempt = ++connectionAttempt.current;
+    const controller = new AbortController();
+    connectionAbort.current = controller;
+    const connectTrace = crypto.randomUUID();
+    const connectStarted = performance.now();
+    const stage = (phase: string, start: number, data: Record<string, unknown> = {}) =>
+      monitorClient(
+        "connection",
+        "stage",
+        { phase, ...data },
+        {
+          traceId: connectTrace,
+          durationMs: Math.round(performance.now() - start),
+        },
+      );
+    const session = async (signal: AbortSignal): Promise<RealtimeCredentials> => {
+      const start = performance.now();
+      const res = await fetch("/api/realtime-session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...monitorHeaders(connectTrace) },
+        body: JSON.stringify({ instructions: standing() }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      });
+      if (!res.ok) throw new Error(res.status === 503 ? "not_configured" : "session_unavailable");
+      const credentials = (await res.json()) as RealtimeCredentials;
+      stage("session", start);
+      return credentials;
+    };
+    setConnectionDetail("Allow microphone access if your browser asks.");
+    // Prepare public dossiers sequentially while the welcome and live connection start.
+    void (async () => {
+      for (const h of hangings) {
+        if (!mounted.current) break;
+        try {
+          await contextLoop.current?.prefetch(h.art.id);
+        } catch {
+          /* The curator description remains usable. */
+        }
+      }
+    })();
+    rtStart.current = (async () => {
+      let mic: MediaStream | undefined;
+      let phase: RealtimeConnectionPhase = "microphone";
       try {
-        const res = await fetch("/api/realtime-session", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ instructions: systemPrompt({ mode: "chat", room, notes: [] }) }),
-        });
-        if (!res.ok) return null;
-        const { key } = (await res.json()) as { key: string };
-        const v = await RealtimeVoice.connect(key, {
-          onSpeaking: setRtSpeaking,
+        const prepared = await prepareRealtimeStart(
+          async (signal) => {
+            const stream = await requestRealtimeMicrophone(signal);
+            stage("microphone", connectStarted);
+            if (!controller.signal.aborted && attempt === connectionAttempt.current)
+              setConnectionDetail("Preparing the voice connection…");
+            return stream;
+          },
+          session,
+          controller.signal,
+        );
+        mic = prepared.mic;
+        if (controller.signal.aborted || attempt !== connectionAttempt.current) {
+          mic.getTracks().forEach((track) => track.stop());
+          return null;
+        }
+        let connected = false;
+        const handlers: RealtimeHandlers = {
+          onSpeaking: (on) => {
+            if (voiceMode.current) setRtSpeaking(on);
+          },
           onThinking: setThinking,
-          onUserSpeaking: setUserSpeaking,
-          onUserText: (t) => { notes.current.push(t); markPage({ used_mic: true }); },
-          onFailed: () => { rt.current = null; setRealtime(false); setRtSpeaking(false); setMicOn(false); },
-        });
-        rt.current = v;
+          onUserSpeaking: (on) => {
+            if (!voiceMode.current || userMuted.current) return;
+            setUserSpeaking(on);
+            if (on) {
+              researchJobs.current.clear();
+              setResearching(false);
+              sceneRevision.current++;
+              contextLoop.current?.beginTurn();
+            }
+          },
+          onUserText: (t) => {
+            if (!voiceMode.current || userMuted.current) return;
+            const request = ++answerRequest.current;
+            notes.current.push(t);
+            memory.current.addMessage({
+              role: "user",
+              content: t,
+              artworkId: here.current?.id ?? null,
+            });
+            markPage({ used_mic: true });
+            const voice = rt.current;
+            const revision = sceneRevision.current;
+            if (!voice) return;
+            setThinking(true);
+            voice.setInstructions(standing());
+            void syncContext()
+              .then(() => {
+                if (
+                  rt.current !== voice ||
+                  revision !== sceneRevision.current ||
+                  request !== answerRequest.current
+                )
+                  return;
+                voice.respond(standing());
+              })
+              .catch(() => {
+                if (rt.current === voice && revision === sceneRevision.current) setThinking(false);
+              });
+          },
+          onResponseStart: () => {
+            replyArtwork.current = here.current?.id ?? null;
+          },
+          onAssistantText: (text, interrupted, artworkId) => {
+            if (!voiceMode.current) return;
+            setCaption(text);
+            memory.current.addMessage({
+              role: "assistant",
+              content: text,
+              artworkId: artworkId === undefined ? replyArtwork.current : artworkId,
+              interrupted,
+            });
+          },
+          onInterrupted: () => memory.current.interruptLastReply(),
+          onLookup: async (artworkId, question, callId, signal, purpose) => {
+            if (here.current?.id !== artworkId) return null;
+            const revision = sceneRevision.current;
+            const job = Symbol();
+            researchJobs.current.add(job);
+            setResearching(true);
+            setResearchError("");
+            try {
+              const result = await contextLoop.current?.lookup(
+                artworkId,
+                question,
+                callId,
+                signal,
+                purpose,
+              );
+              if (!result || revision !== sceneRevision.current || here.current?.id !== artworkId)
+                return null;
+              if (result.diagnostics) setResearchError(result.diagnostics.message);
+              return JSON.stringify(contextToolResult(result));
+            } catch (error) {
+              if (mounted.current && revision === sceneRevision.current)
+                setResearchError(
+                  "Source verification was interrupted. Details are available in the monitor; you can ask to check again.",
+                );
+              throw error;
+            } finally {
+              researchJobs.current.delete(job);
+              if (mounted.current && revision === sceneRevision.current)
+                setResearching(researchJobs.current.size > 0);
+            }
+          },
+          onFailed: (reason) => {
+            if (!connected || attempt !== connectionAttempt.current || !mounted.current) return;
+            connectionAttempt.current++;
+            controller.abort();
+            rt.current = null;
+            voiceMode.current = false;
+            setVoiceEnabled(false);
+            rtStart.current = null;
+            setRealtime(false);
+            setRealtimeStatus("error");
+            setRealtimeError(reason || "The Realtime connection was lost. Try connecting again.");
+            setRtSpeaking(false);
+            setThinking(false);
+            researchJobs.current.clear();
+            setResearching(false);
+            setUserSpeaking(false);
+            setMicOn(false);
+          },
+        };
+        let v: RealtimeVoice | null = null;
+        preferSocket.current ??= preferredVoiceTransport() === "websocket";
+        const transports = preferSocket.current
+          ? (["websocket", "webrtc"] as const)
+          : (["webrtc", "websocket"] as const);
+        for (const transport of transports) {
+          const transportStarted = performance.now();
+          try {
+            phase = "session";
+            const { key, model } = prepared.credentials;
+            phase = "transport";
+            setConnectionDetail("Connecting live conversation…");
+            v =
+              transport === "webrtc"
+                ? await RealtimeVoice.connect(
+                    key,
+                    handlers,
+                    mic,
+                    AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+                  )
+                : await RealtimeVoice.connectSocket(key, model, handlers, mic, controller.signal);
+            stage("transport", transportStarted, { transport });
+            rt.current = v;
+            phase = "context";
+            setConnectionDetail("Loading conversation context…");
+            const contextStarted = performance.now();
+            v.setInstructions(standing());
+            await syncContext();
+            stage("context", contextStarted, { transport });
+            preferSocket.current = transport === "websocket";
+            rememberVoiceTransport(transport);
+            connected = true;
+            break;
+          } catch (error) {
+            monitorClient(
+              "connection",
+              "transport_failed",
+              {
+                transport,
+                phase,
+                message: error instanceof Error ? error.message : String(error),
+              },
+              {
+                traceId: connectTrace,
+                durationMs: Math.round(performance.now() - transportStarted),
+                level: "error",
+              },
+            );
+            v?.close();
+            if (rt.current === v) rt.current = null;
+            v = null;
+            if (
+              transport === transports.at(-1) ||
+              controller.signal.aborted ||
+              attempt !== connectionAttempt.current ||
+              phase === "session"
+            )
+              throw error;
+            setConnectionDetail("Trying another connection method…");
+            // Never reuse a token that may already be attached to a half-open session.
+            mic.getTracks().forEach((track) => track.stop());
+            const retry = await prepareRealtimeStart(
+              requestRealtimeMicrophone,
+              session,
+              controller.signal,
+            );
+            mic = retry.mic;
+            prepared.credentials = retry.credentials;
+          }
+        }
+        if (!v) throw new Error("connection_unavailable");
+        if (
+          !mounted.current ||
+          attempt !== connectionAttempt.current ||
+          controller.signal.aborted
+        ) {
+          v.close();
+          return null;
+        }
         setRealtime(true);
-        applyMic(); // the visitor may already be allowed to talk (e.g. the welcome has finished)
+        setRealtimeStatus("connected");
+        setConnectionDetail("");
+        stage("ready", connectStarted, {
+          transport: preferSocket.current ? "websocket" : "webrtc",
+        });
+        applyMic();
+        if (wantsListening.current)
+          v.speakText(
+            `Voice is connected. You can ask me about ${here.current ? "this painting" : "the gallery"}.`,
+          );
         return v;
       } catch (e) {
-        console.warn("Realtime voice unavailable, using the classic voice", e);
+        if (e instanceof RealtimeStartupError) phase = e.phase;
+        const error = e instanceof RealtimeStartupError ? e.cause : e;
+        monitorClient(
+          "connection",
+          "error",
+          { phase, message: error instanceof Error ? error.message : String(error) },
+          {
+            traceId: connectTrace,
+            durationMs: Math.round(performance.now() - connectStarted),
+            level: "error",
+          },
+        );
+        mic?.getTracks().forEach((track) => track.stop());
+        if (!mounted.current || attempt !== connectionAttempt.current || controller.signal.aborted)
+          return null;
+        rt.current?.close();
+        rt.current = null;
+        setRealtime(false);
+        setRealtimeStatus("error");
+        console.warn(
+          `Realtime connection failed (${phase}): ${e instanceof Error ? e.name : "unknown"}`,
+        );
+        setRealtimeError(realtimeErrorMessage(error, phase));
+        voiceMode.current = false;
+        setVoiceEnabled(false);
+        setMicOn(false);
         return null;
+      } finally {
+        // Failure must not leave a cached null Promise that blocks the next click.
+        if (attempt === connectionAttempt.current) rtStart.current = null;
       }
     })();
     return rtStart.current;
-  }, [room, applyMic]);
+  }, [applyMic, hangings, standing, syncContext]);
 
-  // The realtime voice if it is (or soon will be) connected.
-  const realtimeVoice = useCallback(async (waitMs = 8000) => {
-    if (rt.current) return rt.current;
-    if (!rtStart.current) return null;
-    return Promise.race([rtStart.current, new Promise<null>((r) => setTimeout(() => r(null), waitMs))]);
-  }, []);
-
-  // Walking: the guide goes quiet and stops listening.
-  const pause = useCallback(() => { stop(true); listen(false); }, [stop, listen]);
+  const disconnectRealtime = useCallback(() => {
+    voiceMode.current = false;
+    setVoiceEnabled(false);
+    sceneRevision.current++;
+    contextLoop.current?.beginTurn();
+    navigationSpeech.current = null;
+    connectionAttempt.current++;
+    connectionAbort.current?.abort();
+    connectionAbort.current = null;
+    rtStart.current = null;
+    stop();
+    rt.current?.close();
+    rt.current = null;
+    userMuted.current = true;
+    wantsListening.current = false;
+    setRealtime(false);
+    setRealtimeStatus("off");
+    setRealtimeError("");
+    setMicOn(false);
+    setUserSpeaking(false);
+  }, [stop]);
 
   // Speak a reply sentence by sentence while it is still being written, unless something else
   // happens in the meantime. Resolves with the full text ("" if it was interrupted).
-  const sayLive = useCallback((getLive: (signal: AbortSignal) => Live, fallback: string) => {
-    stop();
-    const ac = new AbortController();
-    current.current = ac;
-    setThinking(true);
-    const speech = startSpeech();
-    const l = getLive(ac.signal);
-    const feed = (t: string) => {
-      if (ac.signal.aborted) return;
-      if (t.trim()) setThinking(false);
-      speech.push(t);
-    };
-    feed(l.text);
-    l.listeners.add(feed);
-    return l.done
-      .catch(() => "")
-      .then((t) => {
-        l.listeners.delete(feed);
-        if (ac.signal.aborted) return "";
-        // If the AI failed part-way, keep what was already said rather than starting over.
-        const text = t.trim() || l.text.trim() || fallback;
-        current.current = null;
-        setThinking(false);
-        speech.finish(text);
-        return text;
-      });
-  }, [stop]);
+  const sayLive = useCallback(
+    (getLive: (signal: AbortSignal) => Live, fallback: string) => {
+      stop();
+      const ac = new AbortController();
+      current.current = ac;
+      setThinking(true);
+      const speech = voiceMode.current ? startSpeech() : { push() {}, finish() {} };
+      const l = getLive(ac.signal);
+      const feed = (t: string) => {
+        if (ac.signal.aborted) return;
+        if (t.trim()) setThinking(false);
+        setCaption(t);
+        if (voiceMode.current) speech.push(t);
+      };
+      feed(l.text);
+      l.listeners.add(feed);
+      return l.done
+        .catch(() => "")
+        .then((t) => {
+          l.listeners.delete(feed);
+          if (ac.signal.aborted) return "";
+          // If the AI failed part-way, keep what was already said rather than starting over.
+          const text = t.trim() || l.text.trim() || fallback;
+          current.current = null;
+          setThinking(false);
+          setCaption(text);
+          if (voiceMode.current) speech.finish(text);
+          return text;
+        });
+    },
+    [stop],
+  );
 
   // Started on the landing page so the welcome is written by the time the visitor enters.
   // Call from the Start tap: plays the recorded welcome at once (phones only allow audio to start
@@ -180,56 +643,159 @@ export function useMuseumGuide(hangings: Hanging[]) {
   const playWelcome = useCallback(() => {
     here.current = null;
     roomTalk.current = [{ role: "assistant", content: WELCOME_TEXT }];
-    playClip(WELCOME_CLIP, WELCOME_TEXT, () => listen(true));
+    memory.current.addMessage({ role: "assistant", content: WELCOME_TEXT, artworkId: null });
+    setCaption(WELCOME_TEXT);
+    if (voiceMode.current) playClip(WELCOME_CLIP, WELCOME_TEXT, () => listen(true));
   }, [listen]);
 
   // The description depends on what the visitor has said, so it's cached per (artwork, notes).
-  const description = useCallback((art: Artwork) => {
-    const key = `${art.id}|${notes.current.join("\u0001")}`;
-    let d = descriptions.current.get(key);
-    if (!d) {
-      d = live({ mode: "describe", artwork: work(art), notes: notes.current }, new AbortController().signal);
-      // A failed attempt (e.g. the AI is busy) isn't cached, so the next visit to this work tries again.
-      const forget = () => { if (descriptions.current.get(key) === d) descriptions.current.delete(key); };
-      d.done.then((t) => { if (!t.trim()) forget(); }, forget);
-      descriptions.current.set(key, d);
-    }
-    return d;
-  }, []);
+  const description = useCallback(
+    (art: Artwork) => {
+      const key = `${art.id}|${notes.current.join("\u0001")}`;
+      let d = descriptions.current.get(key);
+      if (!d) {
+        d = live(
+          { mode: "describe", artwork: work(art), notes: notes.current },
+          new AbortController().signal,
+        );
+        // A failed attempt (e.g. the AI is busy) isn't cached, so the next visit to this work tries again.
+        const forget = () => {
+          if (descriptions.current.get(key) === d) descriptions.current.delete(key);
+        };
+        d.done.then((t) => {
+          if (!t.trim()) forget();
+        }, forget);
+        descriptions.current.set(key, d);
+      }
+      return d;
+    },
+    [work],
+  );
+
+  // Update the live scene at selection time without cancelling speech or muting the microphone.
+  const approach = useCallback(
+    (art: Artwork) => {
+      if (here.current?.id === art.id && navigationSpeech.current?.artworkId === art.id) return;
+      here.current = art;
+      approaching.current = true;
+      visitorAction.current = {
+        type: "approaching_artwork",
+        artworkId: art.id,
+        at: new Date().toISOString(),
+      };
+      sceneRevision.current++;
+      contextLoop.current?.select(art.id);
+      researchJobs.current.clear();
+      setResearching(false);
+      setResearchError("");
+      rt.current?.clearPendingResponse();
+      rt.current?.setInstructions(standing());
+      monitorClient("navigation", "approaching_artwork", visitorAction.current);
+      const revision = sceneRevision.current;
+      const v = rt.current;
+      const job = syncContext()
+        .then(() => {
+          if (!v || !voiceMode.current || rt.current !== v || revision !== sceneRevision.current)
+            return false;
+          v.transitionNarration(
+            systemPrompt({ mode: "transition", artwork: work(art), notes: notes.current }),
+            1,
+          );
+          return true;
+        })
+        .catch(() => false);
+      navigationSpeech.current = { artworkId: art.id, revision, job };
+    },
+    [standing, syncContext, work],
+  );
 
   // A tapped work: start writing its description while the visitor walks over.
-  const warmUp = useCallback((art: Artwork) => {
-    if (rt.current) return; // the realtime voice writes as it speaks
-    void description(art).done.then((t) => fetchVoice(t)).catch(() => {});
-  }, [description]);
+  const warmUp = useCallback(
+    (art: Artwork) => {
+      void contextLoop.current?.prefetch(art.id).catch(() => {});
+      if (!voiceMode.current || rt.current || rtStart.current) return; // no unused spoken description
+      void description(art)
+        .done.then((t) => fetchVoice(t))
+        .catch(() => {});
+    },
+    [description],
+  );
 
   // Back from a work: start writing a short "what next" line while they walk back to the middle
   // of the room, so it's ready when they arrive.
-  const prepareReturn = useCallback((art: Artwork) => {
-    leftWork.current = art;
-    here.current = null;
-    if (rt.current) return; // the realtime voice writes as it speaks
-    comingBack.current = live(
-      { mode: "return", room, notes: notes.current, seen: seen.current, justLeft: art.title, history: roomTalk.current },
-      new AbortController().signal,
-    );
-    comingBack.current.done.catch(() => {});
-  }, [room]);
+  const prepareReturn = useCallback(
+    (art: Artwork) => {
+      leftWork.current = art;
+      here.current = null;
+      approaching.current = false;
+      visitorAction.current = {
+        type: "returned_to_gallery",
+        artworkId: art.id,
+        at: new Date().toISOString(),
+      };
+      sceneRevision.current++;
+      contextLoop.current?.select(null);
+      researchJobs.current.clear();
+      setResearching(false);
+      navigationSpeech.current = null;
+      if (rt.current) {
+        rt.current.clearPendingResponse();
+        rt.current.setInstructions(standing());
+        void syncContext().catch(() => {});
+        return;
+      }
+      if (!voiceMode.current) return;
+      comingBack.current = live(
+        {
+          mode: "return",
+          room,
+          notes: notes.current,
+          seen: seen.current,
+          justLeft: art.title,
+          history: roomTalk.current,
+        },
+        new AbortController().signal,
+      );
+      comingBack.current.done.catch(() => {});
+    },
+    [room, standing, syncContext],
+  );
 
   // They're back in the middle of the room: say the prepared line.
   const speakReturn = useCallback(async () => {
-    const v = rt.current;
+    if (!voiceMode.current) return;
+    const revision = sceneRevision.current;
+    const v = rt.current ?? (rtStart.current ? await rtStart.current : null);
+    if (revision !== sceneRevision.current || here.current !== null) return;
     if (v) {
       const left = leftWork.current;
       leftWork.current = null;
       v.setInstructions(standing());
-      if (left) v.respond(systemPrompt({ mode: "return", room, notes: notes.current, seen: seen.current, justLeft: left.title }));
+      try {
+        await syncContext();
+      } catch {
+        return;
+      }
+      if (revision !== sceneRevision.current || here.current !== null) return;
+      if (left)
+        v.transitionNarration(
+          systemPrompt({
+            mode: "return",
+            room,
+            notes: notes.current,
+            seen: seen.current,
+            justLeft: left.title,
+          }),
+          1,
+        );
       listen(true);
       return;
     }
     const l = comingBack.current;
     comingBack.current = null;
     if (!l) return;
+    await waitForSpeechEnd();
+    if (revision !== sceneRevision.current || here.current !== null) return;
     const text = await sayLive(() => l, fallbackReturn(hangings, seen.current));
     if (text) {
       roomTalk.current = [
@@ -238,58 +804,188 @@ export function useMuseumGuide(hangings: Hanging[]) {
         { role: "assistant", content: text },
       ];
     }
-  }, [sayLive, hangings, standing, room, listen]);
+  }, [sayLive, hangings, standing, room, listen, syncContext]);
 
-  const describe = useCallback(async (art: Artwork) => {
-    if (!seen.current.includes(art.title)) seen.current = [...seen.current, art.title];
-    here.current = art;
-    const v = rt.current;
-    if (v) {
-      stop();
-      v.setInstructions(standing());
-      v.respond(`${systemPrompt({ mode: "describe", artwork: work(art), notes: notes.current })}\n\nGive your description of this work now.`);
-      listen(true);
-      return;
-    }
-    const text = await sayLive(() => description(art), fallbackDescription(art));
-    if (text) threads.current.set(art.id, [{ role: "assistant", content: text }]);
-  }, [sayLive, description, stop, standing, listen]);
+  const describe = useCallback(
+    async (art: Artwork) => {
+      setResearchError("");
+      if (!seen.current.includes(art.title)) seen.current = [...seen.current, art.title];
+      const changedArtwork = here.current?.id !== art.id;
+      here.current = art;
+      approaching.current = false;
+      visitorAction.current = {
+        type: "arrived_at_artwork",
+        artworkId: art.id,
+        at: new Date().toISOString(),
+      };
+      monitorClient("navigation", "arrived_at_artwork", visitorAction.current);
+      if (changedArtwork) {
+        sceneRevision.current++;
+        contextLoop.current?.select(art.id);
+      }
+      const revision = sceneRevision.current;
+      memory.current.visit(art.id);
+      memory.current.addCards(curatorCards(art));
+      void contextLoop.current?.prefetch(art.id).catch(() => {});
+      if (!voiceMode.current) {
+        setCaption(fallbackDescription(art));
+        return;
+      }
+      const v = rt.current ?? (rtStart.current ? await rtStart.current : null);
+      if (revision !== sceneRevision.current || here.current?.id !== art.id) return;
+      if (v) {
+        v.setInstructions(standing());
+        try {
+          await syncContext();
+        } catch {
+          return;
+        }
+        if (revision !== sceneRevision.current || here.current?.id !== art.id) return;
+        const scheduled = navigationSpeech.current;
+        if (scheduled?.artworkId === art.id) {
+          // A question during the walk supersedes the planned introduction. Arrival
+          // must not restart it over the answer, even if its generation was cancelled.
+          if (scheduled.revision !== revision || (await scheduled.job)) return;
+        }
+        if (!voiceMode.current || revision !== sceneRevision.current) return;
+        v.transitionNarration(
+          systemPrompt({ mode: "transition", artwork: work(art), notes: notes.current }),
+          1,
+        );
+        navigationSpeech.current = { artworkId: art.id, revision, job: Promise.resolve(true) };
+        listen(true);
+        return;
+      }
+      await waitForSpeechEnd();
+      if (revision !== sceneRevision.current || here.current?.id !== art.id) return;
+      const text = await sayLive(() => description(art), fallbackDescription(art));
+      if (text) {
+        threads.current.set(art.id, [{ role: "assistant", content: text }]);
+        memory.current.addMessage({ role: "assistant", content: text, artworkId: art.id });
+      }
+    },
+    [sayLive, description, standing, listen, syncContext, work],
+  );
 
   // The visitor said or typed something, either in the room or in front of an artwork.
-  const say = useCallback(async (question: string, art: Artwork | null) => {
-    const q = question.trim();
-    if (!q) return;
-    notes.current.push(q);
-    const v = rt.current;
-    if (v) {
+  const say = useCallback(
+    async (question: string, art: Artwork | null) => {
+      const q = question.trim();
+      if (!q) return;
       stop();
-      here.current = art;
-      v.setInstructions(standing());
-      v.userText(q);
-      listen(true);
-      return;
-    }
-    if (art) {
-      const history = threads.current.get(art.id) ?? [];
-      const reply = await sayLive(
-        (signal) => live({ mode: "ask", artwork: work(art), notes: notes.current, history, question: q }, signal),
-        "Sorry, I couldn't think of an answer just now. Could you ask me again?",
-      );
-      if (reply) threads.current.set(art.id, [...history, { role: "user", content: q }, { role: "assistant", content: reply }]);
-    } else {
-      const history = roomTalk.current;
-      const reply = await sayLive(
-        (signal) => live({ mode: "chat", room, notes: notes.current, history, question: q }, signal),
-        "Thank you, I'll keep that in mind. Tap any painting whenever you're ready.",
-      );
-      if (reply) roomTalk.current = [...history, { role: "user", content: q }, { role: "assistant", content: reply }];
-    }
-  }, [sayLive, room, stop, standing]);
+      sceneRevision.current++;
+      contextLoop.current?.beginTurn();
+      notes.current.push(q);
+      memory.current.addMessage({ role: "user", content: q, artworkId: art?.id ?? null });
+      const v = rt.current;
+      if (!v) monitorClient("conversation", "user", { text: q, artworkId: art?.id ?? null });
+      if (v) {
+        here.current = art;
+        v.setInstructions(standing());
+        const revision = sceneRevision.current;
+        try {
+          await syncContext();
+        } catch {
+          return;
+        }
+        if (revision !== sceneRevision.current) return;
+        v.userText(q);
+        listen(true);
+        return;
+      }
+      if (art) {
+        const revision = sceneRevision.current;
+        try {
+          await contextLoop.current?.lookup(art.id, q);
+        } catch {
+          /* Use existing cards if research fails. */
+        }
+        if (revision !== sceneRevision.current || here.current?.id !== art.id) return;
+        const history = memory.current.messages
+          .filter((m) => m.artworkId === art.id)
+          .slice(-12, -1)
+          .map(({ role, content }) => ({ role, content }));
+        const reply = await sayLive(
+          (signal) =>
+            live(
+              {
+                mode: "ask",
+                artwork: work(art),
+                notes: notes.current,
+                history,
+                question: q,
+                cueCards: memory.current.cards.filter((c) => c.artworkId === art.id),
+              },
+              signal,
+            ),
+          "Sorry, I couldn't think of an answer just now. Could you ask me again?",
+        );
+        if (reply)
+          threads.current.set(art.id, [
+            ...history,
+            { role: "user", content: q },
+            { role: "assistant", content: reply },
+          ]);
+        if (reply)
+          memory.current.addMessage({ role: "assistant", content: reply, artworkId: art.id });
+      } else {
+        const history = memory.current.messages
+          .filter((m) => m.artworkId === null)
+          .slice(-12, -1)
+          .map(({ role, content }) => ({ role, content }));
+        const reply = await sayLive(
+          (signal) =>
+            live(
+              {
+                mode: "chat",
+                room,
+                notes: notes.current,
+                history,
+                question: q,
+                cueCards: memory.current.cards.filter((c) => c.origin === "research").slice(-6),
+              },
+              signal,
+            ),
+          "Thank you, I'll keep that in mind. Tap any painting whenever you're ready.",
+        );
+        if (reply)
+          roomTalk.current = [
+            ...history,
+            { role: "user", content: q },
+            { role: "assistant", content: reply },
+          ];
+        if (reply)
+          memory.current.addMessage({ role: "assistant", content: reply, artworkId: null });
+      }
+    },
+    [sayLive, room, stop, standing, syncContext, listen, work],
+  );
 
   return {
-    thinking, speaking, stop, pause, playWelcome, warmUp, describe, prepareReturn, speakReturn, say,
+    thinking,
+    voiceEnabled,
+    caption,
+    researching,
+    researchError,
+    speaking,
+    stop,
+    approach,
+    playWelcome,
+    warmUp,
+    describe,
+    prepareReturn,
+    speakReturn,
+    say,
     // realtime voice
-    connectRealtime, realtime, micOn, userSpeaking, toggleMic,
+    connectRealtime,
+    disconnectRealtime,
+    realtimeStatus,
+    realtimeError,
+    connectionDetail,
+    realtime,
+    micOn,
+    userSpeaking,
+    toggleMic,
   };
 }
 

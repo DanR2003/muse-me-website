@@ -10,7 +10,10 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as MonitorRouteImport } from './routes/monitor'
+import { Route as ApiContextRouteImport } from './routes/api/context'
 import { Route as ApiGuideRouteImport } from './routes/api/guide'
+import { Route as ApiMonitorRouteImport } from './routes/api/monitor'
 import { Route as ApiProviderRouteImport } from './routes/api/provider'
 import { Route as ApiRealtimeSessionRouteImport } from './routes/api/realtime-session'
 import { Route as ApiTranscribeRouteImport } from './routes/api/transcribe'
@@ -21,9 +24,24 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MonitorRoute = MonitorRouteImport.update({
+  id: '/monitor',
+  path: '/monitor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiContextRoute = ApiContextRouteImport.update({
+  id: '/api/context',
+  path: '/api/context',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiGuideRoute = ApiGuideRouteImport.update({
   id: '/api/guide',
   path: '/api/guide',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMonitorRoute = ApiMonitorRouteImport.update({
+  id: '/api/monitor',
+  path: '/api/monitor',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiProviderRoute = ApiProviderRouteImport.update({
@@ -49,7 +67,10 @@ const ApiTtsRoute = ApiTtsRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/monitor': typeof MonitorRoute
+  '/api/context': typeof ApiContextRoute
   '/api/guide': typeof ApiGuideRoute
+  '/api/monitor': typeof ApiMonitorRoute
   '/api/provider': typeof ApiProviderRoute
   '/api/realtime-session': typeof ApiRealtimeSessionRoute
   '/api/transcribe': typeof ApiTranscribeRoute
@@ -57,7 +78,10 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/monitor': typeof MonitorRoute
+  '/api/context': typeof ApiContextRoute
   '/api/guide': typeof ApiGuideRoute
+  '/api/monitor': typeof ApiMonitorRoute
   '/api/provider': typeof ApiProviderRoute
   '/api/realtime-session': typeof ApiRealtimeSessionRoute
   '/api/transcribe': typeof ApiTranscribeRoute
@@ -66,7 +90,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/monitor': typeof MonitorRoute
+  '/api/context': typeof ApiContextRoute
   '/api/guide': typeof ApiGuideRoute
+  '/api/monitor': typeof ApiMonitorRoute
   '/api/provider': typeof ApiProviderRoute
   '/api/realtime-session': typeof ApiRealtimeSessionRoute
   '/api/transcribe': typeof ApiTranscribeRoute
@@ -76,7 +103,10 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/monitor'
+    | '/api/context'
     | '/api/guide'
+    | '/api/monitor'
     | '/api/provider'
     | '/api/realtime-session'
     | '/api/transcribe'
@@ -84,7 +114,10 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/monitor'
+    | '/api/context'
     | '/api/guide'
+    | '/api/monitor'
     | '/api/provider'
     | '/api/realtime-session'
     | '/api/transcribe'
@@ -92,7 +125,10 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/monitor'
+    | '/api/context'
     | '/api/guide'
+    | '/api/monitor'
     | '/api/provider'
     | '/api/realtime-session'
     | '/api/transcribe'
@@ -101,7 +137,10 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  MonitorRoute: typeof MonitorRoute
+  ApiContextRoute: typeof ApiContextRoute
   ApiGuideRoute: typeof ApiGuideRoute
+  ApiMonitorRoute: typeof ApiMonitorRoute
   ApiProviderRoute: typeof ApiProviderRoute
   ApiRealtimeSessionRoute: typeof ApiRealtimeSessionRoute
   ApiTranscribeRoute: typeof ApiTranscribeRoute
@@ -117,11 +156,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/monitor': {
+      id: '/monitor'
+      path: '/monitor'
+      fullPath: '/monitor'
+      preLoaderRoute: typeof MonitorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/context': {
+      id: '/api/context'
+      path: '/api/context'
+      fullPath: '/api/context'
+      preLoaderRoute: typeof ApiContextRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/guide': {
       id: '/api/guide'
       path: '/api/guide'
       fullPath: '/api/guide'
       preLoaderRoute: typeof ApiGuideRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/monitor': {
+      id: '/api/monitor'
+      path: '/api/monitor'
+      fullPath: '/api/monitor'
+      preLoaderRoute: typeof ApiMonitorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/provider': {
@@ -157,7 +217,10 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  MonitorRoute: MonitorRoute,
+  ApiContextRoute: ApiContextRoute,
   ApiGuideRoute: ApiGuideRoute,
+  ApiMonitorRoute: ApiMonitorRoute,
   ApiProviderRoute: ApiProviderRoute,
   ApiRealtimeSessionRoute: ApiRealtimeSessionRoute,
   ApiTranscribeRoute: ApiTranscribeRoute,

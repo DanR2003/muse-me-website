@@ -1,18 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { GATEWAY_URL, geminiKey, lovableKey, openaiKey, resolveProvider } from "@/lib/ai-providers.server";
+import { monitoredFetch, requestTrace, type Trace } from "@/lib/guide-monitor.server";
 
 // OpenAI-style transcription, either directly with our key or through the Lovable gateway.
 const OPENAI_STT = { url: "https://api.openai.com/v1", model: "gpt-4o-mini-transcribe" };
 const LOVABLE_STT = { url: GATEWAY_URL, model: "openai/gpt-4o-mini-transcribe" };
 
 // Returns "" on any failure: an unusable recording just means "didn't catch that".
-async function transcribeOpenAIStyle(audio: File, key: string, target: { url: string; model: string }): Promise<string> {
+async function transcribeOpenAIStyle(audio: File, key: string, target: { url: string; model: string }, trace: Trace): Promise<string> {
   const upstream = new FormData();
   upstream.append("file", audio, audio.name || "question.webm");
   upstream.append("model", target.model);
   upstream.append("prompt", "A museum visitor talking to their audio guide, which is called Musi. They may say \"Musi\" before a question.");
   try {
-    const res = await fetch(`${target.url}/audio/transcriptions`, {
+    const res = await monitoredFetch(trace, "transcription", `${target.url}/audio/transcriptions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}` },
       body: upstream,
@@ -30,12 +31,12 @@ async function transcribeOpenAIStyle(audio: File, key: string, target: { url: st
   }
 }
 
-async function transcribeWithGemini(audio: File, key: string, model: string): Promise<string> {
+async function transcribeWithGemini(audio: File, key: string, model: string, trace: Trace): Promise<string> {
   const bytes = new Uint8Array(await audio.arrayBuffer());
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   try {
-    const res = await fetch(
+    const res = await monitoredFetch(trace, "transcription",
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       {
         method: "POST",
@@ -80,10 +81,11 @@ export const Route = createFileRoute("/api/transcribe")({
           });
         }
 
+        const trace = requestTrace(request);
         const text =
-          provider === "openai" ? await transcribeOpenAIStyle(audio, openaiKey()!, OPENAI_STT)
-          : provider === "lovable" ? await transcribeOpenAIStyle(audio, lovableKey()!, LOVABLE_STT)
-          : await transcribeWithGemini(audio, geminiKey()!, provider);
+          provider === "openai" ? await transcribeOpenAIStyle(audio, openaiKey()!, OPENAI_STT, trace)
+          : provider === "lovable" ? await transcribeOpenAIStyle(audio, lovableKey()!, LOVABLE_STT, trace)
+          : await transcribeWithGemini(audio, geminiKey()!, provider, trace);
         return new Response(JSON.stringify({ text }), {
           headers: { "Content-Type": "application/json" },
         });

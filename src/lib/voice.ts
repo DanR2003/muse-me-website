@@ -3,13 +3,23 @@
 // The guide speaks with the device's own voice by default: it starts instantly, costs nothing and
 // can begin with the first sentence while the rest is still being written. The Gemini cloud voice
 // (/api/tts) is kept behind VOICE below for when one consistent voice matters more than speed.
-import { getProvider } from "@/lib/ai-provider";
+import { getProvider } from "./ai-provider.ts";
+import { monitorHeaders } from "./guide-monitor-browser.ts";
 
 const VOICE: "device" | "cloud" = "device";
 
-export async function streamGuide(body: Record<string, unknown>, onText: (t: string) => void, signal: AbortSignal) {
+export async function streamGuide(
+  body: Record<string, unknown>,
+  onText: (t: string) => void,
+  signal: AbortSignal,
+) {
   const provider = await getProvider();
-  const res = await fetch("/api/guide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, provider }), signal });
+  const res = await fetch("/api/guide", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...monitorHeaders() },
+    body: JSON.stringify({ ...body, provider }),
+    signal,
+  });
   if (!res.ok || !res.body) throw new Error((await res.text()) || "The guide couldn't respond.");
   const reader = res.body.getReader();
   const dec = new TextDecoder();
@@ -32,8 +42,28 @@ function setSpeaking(v: boolean) {
   speaking = v;
   listeners.forEach((l) => l());
 }
-export function subscribeSpeaking(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }
-export function isSpeaking() { return speaking; }
+export function subscribeSpeaking(l: () => void) {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+export function isSpeaking() {
+  return speaking;
+}
+
+// Navigation waits for actual playback, rather than just the text stream's completion.
+export function waitForSpeechEnd(): Promise<void> {
+  if (!speaking) return Promise.resolve();
+  return new Promise((resolve) => {
+    const unsubscribe = subscribeSpeaking(() => {
+      if (!speaking) {
+        unsubscribe();
+        resolve();
+      }
+    });
+  });
+}
 
 // Bumped on every stop, so callbacks from silenced speech know to do nothing.
 let playbackToken = 0;
@@ -55,15 +85,24 @@ function bestVoice(): SpeechSynthesisVoice | null {
     (/natural|neural/i.test(v.name) ? 10 : 0) +
     (/premium|enhanced/i.test(v.name) ? 8 : 0) +
     (/google/i.test(v.name) ? 5 : 0) +
-    (/samantha|daniel|karen|serena|moira|tessa|ava|zoe|allison|aria|jenny|sonia|libby/i.test(v.name) ? 4 : 0) +
+    (/samantha|daniel|karen|serena|moira|tessa|ava|zoe|allison|aria|jenny|sonia|libby/i.test(v.name)
+      ? 4
+      : 0) +
     (/^en[-_](gb|us)/i.test(v.lang) ? 1 : 0) +
     (v.default ? 0.5 : 0) -
-    (/compact|espeak|eloquence|fred|albert|zarvox|bad news|bells|boing|bubbles|cellos|jester|organ|trinoids|whisper|wobble|superstar|junior|ralph|kathy|grandma|grandpa|rocko|shelley|flo|reed|sandy|eddy/i.test(v.name) ? 20 : 0);
+    (/compact|espeak|eloquence|fred|albert|zarvox|bad news|bells|boing|bubbles|cellos|jester|organ|trinoids|whisper|wobble|superstar|junior|ralph|kathy|grandma|grandpa|rocko|shelley|flo|reed|sandy|eddy/i.test(
+      v.name,
+    )
+      ? 20
+      : 0);
   const english = speechSynthesis.getVoices().filter((v) => /^en([-_]|$)/i.test(v.lang));
   chosenVoice = english.sort((a, b) => score(b) - score(a))[0] ?? null;
   return chosenVoice;
 }
-if (hasSynth()) speechSynthesis.addEventListener?.("voiceschanged", () => { chosenVoice = null; });
+if (hasSynth())
+  speechSynthesis.addEventListener?.("voiceschanged", () => {
+    chosenVoice = null;
+  });
 
 // Splits text into sentences, merged into pieces of at most ~200 characters (Chrome sometimes
 // cuts off a single utterance that runs longer than about 15 seconds).
@@ -72,7 +111,10 @@ function pieces(text: string, max = 200): string[] {
   const out: string[] = [];
   let cur = "";
   for (const s of sentences) {
-    if (cur && (cur + s).length > max) { out.push(cur.trim()); cur = ""; }
+    if (cur && (cur + s).length > max) {
+      out.push(cur.trim());
+      cur = "";
+    }
     cur += s;
   }
   if (cur.trim()) out.push(cur.trim());
@@ -107,33 +149,54 @@ export function startSpeech(onEnd: () => void = () => {}): Speech {
     if (token !== playbackToken) return;
     // Chrome silently drops speech that starts right after a cancel(), so give it a moment.
     const wait = lastCancel + CANCEL_GAP_MS - Date.now();
-    if (wait > 0) { busy = true; setTimeout(next, wait); return; }
+    if (wait > 0) {
+      busy = true;
+      setTimeout(next, wait);
+      return;
+    }
     const piece = queue.shift();
     if (piece === undefined) {
       busy = false;
-      if (done) { setSpeaking(false); onEnd(); }
+      if (done) {
+        setSpeaking(false);
+        onEnd();
+      }
       return;
     }
     busy = true;
     const u = new SpeechSynthesisUtterance(piece);
     const voice = bestVoice();
-    if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = "en-GB";
+    if (voice) {
+      u.voice = voice;
+      u.lang = voice.lang;
+    } else u.lang = "en-GB";
     u.rate = 1;
     let started = false;
-    u.onstart = () => { started = true; };
-    u.onend = u.onerror = () => { if (token === playbackToken) next(); };
+    u.onstart = () => {
+      started = true;
+    };
+    u.onend = u.onerror = () => {
+      if (token === playbackToken) next();
+    };
     keep.push(u);
     try {
       if (speechSynthesis.paused) speechSynthesis.resume();
       speechSynthesis.speak(u);
     } catch {
-      setTimeout(() => { if (token === playbackToken) next(); }, 0);
+      setTimeout(() => {
+        if (token === playbackToken) next();
+      }, 0);
       return;
     }
     // Watchdog: if the browser dropped it anyway (nothing playing or queued), try once more.
     setTimeout(() => {
-      if (token !== playbackToken || started || speechSynthesis.speaking || speechSynthesis.pending) return;
-      try { speechSynthesis.speak(u); } catch { next(); }
+      if (token !== playbackToken || started || speechSynthesis.speaking || speechSynthesis.pending)
+        return;
+      try {
+        speechSynthesis.speak(u);
+      } catch {
+        next();
+      }
     }, 1200);
   };
   const enqueue = (text: string) => {
@@ -171,8 +234,14 @@ export function playClip(url: string, fallbackText: string, onEnd: () => void = 
   const token = playbackToken;
   setSpeaking(true);
   const p = getPlayer();
-  const fallback = () => { if (token === playbackToken) speak(fallbackText, onEnd); };
-  p.onended = () => { if (token !== playbackToken) return; setSpeaking(false); onEnd(); };
+  const fallback = () => {
+    if (token === playbackToken) speak(fallbackText, onEnd);
+  };
+  p.onended = () => {
+    if (token !== playbackToken) return;
+    setSpeaking(false);
+    onEnd();
+  };
   p.onerror = fallback;
   p.src = url;
   p.play().catch(fallback);
@@ -182,7 +251,10 @@ export function playClip(url: string, fallbackText: string, onEnd: () => void = 
 export function stopSpeaking() {
   playbackToken++;
   setSpeaking(false);
-  if (hasSynth()) { speechSynthesis.cancel(); lastCancel = Date.now(); }
+  if (hasSynth()) {
+    speechSynthesis.cancel();
+    lastCancel = Date.now();
+  }
   if (player) {
     player.onended = null;
     player.onerror = null;
@@ -206,7 +278,9 @@ export function unlockAudio() {
       p.src = silentWavUrl();
       p.play().catch(() => {});
     }
-  } catch { /* the guide will fall back to silence rather than block the visit */ }
+  } catch {
+    /* the guide will fall back to silence rather than block the visit */
+  }
 }
 
 // ---- Cloud voice (Gemini TTS via /api/tts), used when VOICE = "cloud" ----
@@ -225,13 +299,15 @@ function fetchChunk(text: string): Promise<string> {
     const timer = setTimeout(() => ctrl.abort(), 30000);
     p = fetch("/api/tts", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...monitorHeaders() },
       body: JSON.stringify({ text }),
       signal: ctrl.signal,
-    }).then(async (res) => {
-      if (!res.ok || res.status === 204) throw new Error("The voice couldn't respond.");
-      return URL.createObjectURL(await res.blob());
-    }).finally(() => clearTimeout(timer));
+    })
+      .then(async (res) => {
+        if (!res.ok || res.status === 204) throw new Error("The voice couldn't respond.");
+        return URL.createObjectURL(await res.blob());
+      })
+      .finally(() => clearTimeout(timer));
     p.catch(() => audioCache.delete(text));
     audioCache.set(text, p);
   }
@@ -249,28 +325,39 @@ function speakWithDevice(text: string, token: number, onDone: () => void) {
   const u = new SpeechSynthesisUtterance(text);
   const voice = bestVoice();
   if (voice) u.voice = voice;
-  u.onend = u.onerror = () => { if (token === playbackToken) onDone(); };
+  u.onend = u.onerror = () => {
+    if (token === playbackToken) onDone();
+  };
   speechSynthesis.speak(u);
 }
 
 function speakCloud(text: string, token: number, onEnd: () => void) {
   const chunks = pieces(text, 600);
-  const pending = chunks.map((c) => { const p = fetchChunk(c); p.catch(() => {}); return p; });
+  const pending = chunks.map((c) => {
+    const p = fetchChunk(c);
+    p.catch(() => {});
+    return p;
+  });
   const playAt = (i: number) => {
     if (token !== playbackToken) return;
-    if (i >= chunks.length) { setSpeaking(false); return onEnd(); }
+    if (i >= chunks.length) {
+      setSpeaking(false);
+      return onEnd();
+    }
     const next = () => playAt(i + 1);
-    const fallback = () => { if (token === playbackToken) speakWithDevice(chunks[i]!, token, next); };
-    pending[i]!
-      .then((url) => {
-        if (token !== playbackToken) return;
-        const a = getPlayer();
-        a.onended = () => { if (token === playbackToken) next(); };
-        a.onerror = fallback;
-        a.src = url;
-        a.play().catch(fallback);
-      })
-      .catch(fallback);
+    const fallback = () => {
+      if (token === playbackToken) speakWithDevice(chunks[i]!, token, next);
+    };
+    pending[i]!.then((url) => {
+      if (token !== playbackToken) return;
+      const a = getPlayer();
+      a.onended = () => {
+        if (token === playbackToken) next();
+      };
+      a.onerror = fallback;
+      a.src = url;
+      a.play().catch(fallback);
+    }).catch(fallback);
   };
   playAt(0);
 }
@@ -279,10 +366,21 @@ function silentWavUrl() {
   const samples = 800; // 0.1 s at 8 kHz
   const buf = new ArrayBuffer(44 + samples * 2);
   const v = new DataView(buf);
-  const str = (o: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-  str(0, "RIFF"); v.setUint32(4, 36 + samples * 2, true); str(8, "WAVE"); str(12, "fmt ");
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  str(36, "data"); v.setUint32(40, samples * 2, true);
+  const str = (o: number, s: string) => {
+    for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i));
+  };
+  str(0, "RIFF");
+  v.setUint32(4, 36 + samples * 2, true);
+  str(8, "WAVE");
+  str(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true);
+  v.setUint32(28, 16000, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  str(36, "data");
+  v.setUint32(40, samples * 2, true);
   return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
 }

@@ -5,6 +5,18 @@
 //     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { loadEnv } from "vite";
+
+// Server secrets from ignored .env.local. Only VITE_* values may reach the browser.
+for (const [name, value] of Object.entries(
+  loadEnv(
+    process.env["NODE_ENV"] === "production" ? "production" : "development",
+    process.cwd(),
+    "",
+  ),
+)) {
+  process.env[name] ??= value;
+}
 
 export default defineConfig({
   tanstackStart: {
