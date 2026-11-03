@@ -96,13 +96,13 @@ export function ZoomableImage({ src, alt }: { src: string; alt: string }) {
       onPointerCancel={onPointerUp}
       onWheel={onWheel}
     >
-      <div className="absolute inset-0 grid place-items-center p-[4%]">
+      <div className="absolute inset-0 grid grid-cols-1 grid-rows-1 place-items-center p-[4%]">
         <img
           ref={img}
           src={src}
           alt={alt}
           draggable={false}
-          className="max-h-full max-w-full object-contain shadow-2xl"
+          className="min-h-0 min-w-0 max-h-full max-w-full object-contain shadow-2xl"
           style={{
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
             transition: animate ? "transform 260ms cubic-bezier(.2,.7,.2,1)" : "none",
