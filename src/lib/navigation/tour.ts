@@ -1,8 +1,9 @@
 // Step 3: where the visitor is relative to the artworks. The guide names the next artwork to go
-// to; this decides when the visitor is approaching an artwork and when they have arrived, and on
-// arrival snaps the estimated position onto the artwork, so drift never adds up over more than one
-// walk. Every zone is left further out than it is entered (hysteresis), so a wobbling estimate at
-// the edge doesn't flicker. Pure logic, like pdr.ts.
+// to; this decides when the visitor has arrived at one, and on arrival snaps the estimated
+// position onto the artwork, so drift never adds up over more than one walk. "Arrived" ends only
+// further out than it starts (hysteresis), so a wobbling estimate at the edge doesn't flicker.
+// (An "approaching" zone existed briefly; it may come back for multi-room tours.)
+// Pure logic, like pdr.ts.
 import type { DeadReckoning } from "./pdr.ts";
 import {
   angleDiff,
@@ -15,35 +16,28 @@ import {
 } from "./room.ts";
 
 export type TourSettings = {
-  approachRadius: number; // m from an artwork's spot: closer is "approaching"
-  approachExit: number; // m: approaching ends only further out than this
   arriveRadius: number; // m: standing still closer than this (for arriveDwell) is "arrived"
   arriveExit: number; // m: arrived ends only further out than this
   arriveDwell: number; // ms of standing still inside arriveRadius before it counts
 };
 
-// Small, because the room is small and the artworks are close together.
+// Small, because the room is small and the artworks are close together (~2–3 m apart). Arrival
+// at 0.8 m: on the first test tour the dot ended 0.45–1.2 m from where the visitor really stood.
 export const DEFAULT_TOUR_SETTINGS: TourSettings = {
-  approachRadius: 1.2,
-  approachExit: 1.5,
-  arriveRadius: 0.6,
-  arriveExit: 0.9,
+  arriveRadius: 0.8,
+  arriveExit: 1.1,
   arriveDwell: 1000,
 };
 
-export type TourStatus =
-  { kind: "free" } | { kind: "approaching"; id: string } | { kind: "arrived"; id: string };
+export type TourStatus = { kind: "free" } | { kind: "arrived"; id: string };
 
 export type TourEvent = {
   time: number;
-  type: "approaching" | "arrived" | "left" | "at_start";
+  type: "arrived" | "left" | "at_start";
   id: string; // artwork id, or "start"
   manual: boolean; // the visitor tapped "I'm here"
   offBy: number; // m between the estimated position and the spot, before snapping
 };
-
-// A switch to another artwork while approaching needs it this much closer (m).
-const SWITCH_MARGIN = 0.2;
 
 export class Tour {
   status: TourStatus = { kind: "free" };
@@ -113,35 +107,16 @@ export class Tour {
       .map((a) => ({ a, d: distance(here, this.spot(a)) }))
       .sort((x, y) => x.d - y.d);
     const nearest = near[0];
-    const dist = (id: string) => near.find((n) => n.a.id === id)?.d ?? Infinity;
-    const emit = (type: TourEvent["type"], id: string, offBy: number) => {
-      const e = { time, type, id, manual: false, offBy };
-      events.push(e);
-      this.remember(e);
-    };
 
     // Leaving: only beyond the exit distance.
     if (this.status.kind === "arrived") {
       const { id } = this.status;
-      const d = dist(id);
+      const d = near.find((n) => n.a.id === id)?.d ?? Infinity;
       if (d > s.arriveExit) {
-        emit("left", id, d);
-        this.status = d <= s.approachExit ? { kind: "approaching", id } : { kind: "free" };
-      }
-    } else if (this.status.kind === "approaching") {
-      const d = dist(this.status.id);
-      if (d > s.approachExit) {
-        emit("left", this.status.id, d);
+        const e: TourEvent = { time, type: "left", id, manual: false, offBy: d };
+        events.push(e);
+        this.remember(e);
         this.status = { kind: "free" };
-      }
-    }
-
-    // Approaching the nearest artwork (or switching to one that is clearly nearer).
-    if (nearest && nearest.d <= s.approachRadius && this.status.kind !== "arrived") {
-      const current = this.status.kind === "approaching" ? this.status.id : null;
-      if (current !== nearest.a.id && (!current || nearest.d < dist(current) - SWITCH_MARGIN)) {
-        this.status = { kind: "approaching", id: nearest.a.id };
-        emit("approaching", nearest.a.id, nearest.d);
       }
     }
 

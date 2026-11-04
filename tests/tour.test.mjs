@@ -51,7 +51,7 @@ test("the guide's target is the first artwork not visited yet", () => {
 test("standing still near an artwork for a second counts as arrived and snaps the position", () => {
   const { tracker, tour } = setup();
   at(tracker, 0, 1.6, 2.8, true);
-  assert.deepEqual(types(tour.update(0, tracker)), ["approaching:girl"]);
+  assert.deepEqual(tour.update(0, tracker), []);
   at(tracker, 500, 1.7, 3.4, true); // 0.47 m away, still walking
   assert.deepEqual(tour.update(500, tracker), []);
   // Stopped (no step for longer than walkingTimeout): the second starts.
@@ -64,7 +64,7 @@ test("standing still near an artwork for a second counts as arrived and snaps th
   assert.ok(tour.visited.has("girl"));
 });
 
-test("walking past an artwork without stopping is only approaching", () => {
+test("walking past an artwork without stopping doesn't count", () => {
   const { tracker, tour } = setup();
   const events = [];
   for (let i = 0; i <= 10; i++) {
@@ -72,40 +72,30 @@ test("walking past an artwork without stopping is only approaching", () => {
     at(tracker, t, 1.45 + 0.3, 2.6 + i * 0.3, true); // passes 0.3 m from Girl
     events.push(...tour.update(t, tracker));
   }
-  assert.ok(types(events).includes("approaching:girl"));
-  assert.ok(!events.some((e) => e.type === "arrived"));
+  assert.deepEqual(events, []);
+  assert.equal(tour.status.kind, "free");
 });
 
-test("a wobbling estimate at the edge of a zone doesn't flicker", () => {
+test("a wobbling estimate at the edge of the zone doesn't flicker", () => {
   const { tracker, tour } = setup();
   tour.imHere(0, tracker, "jatte");
-  // The estimate wobbles between 0.6 and 0.8 m from the artwork: inside arriveExit (0.9).
+  // The estimate wobbles between 0.7 and 1.0 m from the artwork: inside arriveExit (1.1).
   const events = [];
   for (let i = 1; i <= 20; i++) {
-    at(tracker, i * 200, 4.3 - (i % 2 ? 0.6 : 0.8), 3.4, true);
+    at(tracker, i * 200, 4.3 - (i % 2 ? 0.7 : 1.0), 3.4, true);
     events.push(...tour.update(i * 200, tracker));
   }
   assert.deepEqual(events, []);
   assert.equal(tour.status.kind, "arrived");
-  // Approaching: wobbling around 1.2 m (the entry radius) but within 1.5 m (the exit).
-  const { tracker: t2, tour: tour2 } = setup();
-  const ev2 = [];
-  for (let i = 0; i < 20; i++) {
-    at(t2, i * 200, 4.3, 3.4 - (i % 2 ? 1.1 : 1.35), true);
-    ev2.push(...tour2.update(i * 200, t2));
-  }
-  assert.deepEqual(types(ev2), ["approaching:jatte"]);
 });
 
-test("walking away ends arrived, then approaching", () => {
+test("walking away from an artwork ends 'arrived'", () => {
   const { tracker, tour } = setup();
   tour.imHere(0, tracker, "jatte");
-  at(tracker, 100, 4.3, 2.4, true); // 1.0 m away
+  at(tracker, 100, 4.3, 2.2, true); // 1.2 m away
   assert.deepEqual(types(tour.update(100, tracker)), ["left:jatte"]);
-  assert.deepEqual(tour.status, { kind: "approaching", id: "jatte" });
-  at(tracker, 600, 4.3, 1.7, true); // 1.7 m away
-  assert.deepEqual(types(tour.update(600, tracker)), ["left:jatte"]);
   assert.equal(tour.status.kind, "free");
+  assert.equal(tour.target.id, "girl", "the guide moves on");
 });
 
 test("'I'm here' on the start spot or an artwork corrects the position", () => {

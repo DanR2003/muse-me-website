@@ -96,7 +96,7 @@ function Navigation() {
     if (tracker.current) log.current.add(time, event, tracker.current);
   }, []);
 
-  // ~10 times a second: approaching / arrived (in tour mode), then redraw.
+  // ~10 times a second: arrived / left (in tour mode), then redraw.
   useEffect(() => {
     const id = setInterval(() => {
       const t = tracker.current;
@@ -284,34 +284,47 @@ function Navigation() {
                 artwork.
               </p>
             )}
-            <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-              <Readout label="State" value={STATE_TEXT[t.state(now)]} wide />
-              <Readout
-                label="Steps"
-                value={`${t.steps}${t.ignoredSteps ? ` (${t.ignoredSteps} ignored while turning)` : ""}`}
+            {/* Laptop testing without a phone (never shown once the phone's sensors are on). */}
+            {status !== "granted" && (
+              <Simulator
+                tracker={t}
+                active={simulating}
+                onToggle={(on) => {
+                  setSimulating(on);
+                  if (on) begin("simulator_start", 0);
+                }}
+                onStep={onStep}
               />
-              <Readout
-                label="Turning"
-                value={`${Math.round(t.turnRate)}°/s${t.turning ? " · steps paused" : ""}`}
-              />
-              <Readout
-                label="Position"
-                value={`x ${t.position.x.toFixed(2)} m · y ${t.position.y.toFixed(2)} m`}
-              />
-              <Readout
-                label="Walking direction"
-                value={t.heading === null ? "no compass yet" : `${signed(t.heading)}° from forward`}
-              />
-              <Readout
-                label="Compass"
-                value={t.compassHeading === null ? "—" : `${Math.round(t.compassHeading)}°`}
-              />
-            </div>
-
-            {touring ? (
-              <TourList tour={tour.current} tracker={t} room={room} onHere={imHere} />
-            ) : (
+            )}
+            {/* Everything below is for setting up and debugging: only under "Measure the room". */}
+            {!touring && (
               <>
+                <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                  <Readout label="State" value={STATE_TEXT[t.state(now)]} wide />
+                  <Readout
+                    label="Steps"
+                    value={`${t.steps}${t.ignoredSteps ? ` (${t.ignoredSteps} ignored while turning)` : ""}`}
+                  />
+                  <Readout
+                    label="Turning"
+                    value={`${Math.round(t.turnRate)}°/s${t.turning ? " · steps paused" : ""}`}
+                  />
+                  <Readout
+                    label="Position"
+                    value={`x ${t.position.x.toFixed(2)} m · y ${t.position.y.toFixed(2)} m`}
+                  />
+                  <Readout
+                    label="Walking direction"
+                    value={
+                      t.heading === null ? "no compass yet" : `${signed(t.heading)}° from forward`
+                    }
+                  />
+                  <Readout
+                    label="Compass"
+                    value={t.compassHeading === null ? "—" : `${Math.round(t.compassHeading)}°`}
+                  />
+                </div>
+
                 <RoomPanel room={room} onChange={applyRoom} open />
                 <h2 className="mt-6 text-sm font-medium">Artworks</h2>
                 {calibration.current.phase === "outward" && (
@@ -358,26 +371,14 @@ function Navigation() {
                     onUseMeasured={useMeasured}
                   />
                 )}
+
+                <StepMeter level={t.stepLevel} settings={settings} />
+
+                <SettingsPanel settings={settings} onChange={applySettings} />
               </>
             )}
 
-            <StepMeter level={t.stepLevel} settings={settings} />
-
-            {status !== "granted" && (
-              <Simulator
-                tracker={t}
-                active={simulating}
-                onToggle={(on) => {
-                  setSimulating(on);
-                  if (on) begin("simulator_start", 0);
-                }}
-                onStep={onStep}
-              />
-            )}
-
-            <SettingsPanel settings={settings} onChange={applySettings} />
-            {touring && <RoomPanel room={room} onChange={applyRoom} />}
-
+            {/* The log, on both pages: to send back after a test walk. */}
             <div className="mt-6 flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{log.current.size} log rows</span>
               <span className="flex gap-2">
@@ -434,8 +435,6 @@ function TourBanner({ tour, tracker, now }: { tour: Tour; tracker: DeadReckoning
     const to = tour.toward(tracker, target);
     title = `Go to ${target.name}`;
     detail = `${to.distance.toFixed(1)} m${to.off === null ? "" : ` · ${direction(to.off)}`}`;
-    if (s.kind === "approaching" && s.id !== target.id)
-      detail += ` · you're near ${byId(tour, s.id).name}`;
   }
   return (
     <div
@@ -460,88 +459,6 @@ const byId = (tour: Tour, id: string) => {
   if (!a) throw new Error(`unknown artwork ${id}`);
   return a;
 };
-
-const EVENT_TEXT: Record<TourEvent["type"], string> = {
-  approaching: "Approaching",
-  arrived: "Arrived at",
-  left: "Left",
-  at_start: "Back at",
-};
-
-// The artworks in tour order with "I'm here" buttons, and what happened so far.
-function TourList({
-  tour,
-  tracker,
-  room,
-  onHere,
-}: {
-  tour: Tour;
-  tracker: DeadReckoning;
-  room: RoomPlan;
-  onHere: (place: string) => void;
-}) {
-  const target = tour.target;
-  const name = (id: string) =>
-    id === "start" ? "the start spot" : (room.artworks.find((a) => a.id === id)?.name ?? id);
-  const first = tour.history[0]?.time ?? 0;
-  return (
-    <>
-      <h2 className="mt-6 text-sm font-medium">Where are you?</h2>
-      <ul className="mt-2 divide-y rounded-md border text-sm">
-        {room.artworks.map((a) => {
-          const to = tour.toward(tracker, a);
-          const s = tour.status;
-          const here = s.kind !== "free" && s.id === a.id ? s.kind : null;
-          return (
-            <li key={a.id} className="flex items-center justify-between gap-3 px-3 py-2">
-              <span className="min-w-0">
-                <span className="block truncate">
-                  {tour.visited.has(a.id) && "✓ "}
-                  {a.name}
-                  {target?.id === a.id && (
-                    <span className="ml-1.5 rounded bg-primary px-1.5 py-0.5 text-[10px] font-medium uppercase text-primary-foreground">
-                      next
-                    </span>
-                  )}
-                </span>
-                <span className="block tabular-nums text-xs text-muted-foreground">
-                  {here === "arrived"
-                    ? "you're here"
-                    : `${to.distance.toFixed(1)} m${to.off === null ? "" : ` · ${direction(to.off)}`}${here === "approaching" ? " · approaching" : ""}`}
-                </span>
-              </span>
-              <Button size="sm" variant="outline" onClick={() => onHere(a.id)}>
-                I'm here
-              </Button>
-            </li>
-          );
-        })}
-        <li className="flex items-center justify-between gap-3 px-3 py-2">
-          <span className="text-muted-foreground">Start spot</span>
-          <Button size="sm" variant="outline" onClick={() => onHere("start")}>
-            I'm here
-          </Button>
-        </li>
-      </ul>
-      {tour.history.length > 0 && (
-        <ol className="mt-3 space-y-0.5 text-xs tabular-nums text-muted-foreground">
-          {tour.history
-            .slice(-6)
-            .reverse()
-            .map((e, i) => (
-              <li key={`${e.time}-${i}`}>
-                {((e.time - first) / 1000).toFixed(1)} s · {EVENT_TEXT[e.type]} {name(e.id)}
-                {e.manual && ` (tapped; the dot was ${e.offBy.toFixed(1)} m off)`}
-                {!e.manual &&
-                  e.type === "arrived" &&
-                  ` (the dot moved ${e.offBy.toFixed(1)} m onto it)`}
-              </li>
-            ))}
-        </ol>
-      )}
-    </>
-  );
-}
 
 function Readout({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
   return (
@@ -644,28 +561,16 @@ function RoomMap({
             className={onArtwork ? "cursor-pointer" : undefined}
           >
             {onArtwork && <circle cx={sx(spot.x)} cy={sy(spot.y)} r={0.45} fill="transparent" />}
-            {/* Tour zones: approaching (outer) and arrived (inner). */}
+            {/* Tour: the arrival zone, filled while you're there. */}
             {zones && (
-              <>
-                <circle
-                  cx={sx(spot.x)}
-                  cy={sy(spot.y)}
-                  r={zones.approachRadius}
-                  className={isTarget ? "stroke-primary" : "stroke-current"}
-                  fill="none"
-                  strokeWidth={here === "approaching" ? 0.05 : 0.02}
-                  strokeDasharray="0.08 0.08"
-                  opacity={isTarget || here ? 0.8 : 0.25}
-                />
-                <circle
-                  cx={sx(spot.x)}
-                  cy={sy(spot.y)}
-                  r={zones.arriveRadius}
-                  className={`${isTarget ? "stroke-primary" : "stroke-current"} ${here === "arrived" ? "fill-primary/25" : "fill-none"}`}
-                  strokeWidth={isTarget ? 0.04 : 0.02}
-                  opacity={isTarget || here ? 1 : 0.35}
-                />
-              </>
+              <circle
+                cx={sx(spot.x)}
+                cy={sy(spot.y)}
+                r={zones.arriveRadius}
+                className={`${isTarget ? "stroke-primary" : "stroke-current"} ${here ? "fill-primary/25" : "fill-none"}`}
+                strokeWidth={isTarget ? 0.04 : 0.02}
+                opacity={isTarget || here ? 1 : 0.35}
+              />
             )}
             {/* Where the visitor stands to look at it. */}
             <circle
@@ -895,8 +800,6 @@ const SETTING_FIELDS: { key: keyof Settings; label: string; step: number }[] = [
   { key: "walkingTimeout", label: "Standing still after (ms)", step: 100 },
   { key: "maxTurnRate", label: "Turning above (°/s)", step: 10 },
   { key: "turnHold", label: "Ignore steps after a turn (ms)", step: 50 },
-  { key: "approachRadius", label: "Approaching within (m)", step: 0.1 },
-  { key: "approachExit", label: "…until further than (m)", step: 0.1 },
   { key: "arriveRadius", label: "Arrived within (m)", step: 0.1 },
   { key: "arriveExit", label: "…until further than (m)", step: 0.1 },
   { key: "arriveDwell", label: "Standing still to arrive (ms)", step: 100 },
