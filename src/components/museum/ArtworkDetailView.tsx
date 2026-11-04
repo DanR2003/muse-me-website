@@ -16,6 +16,7 @@ export type ArtworkDetailViewProps = {
   onStop: () => void;
   voiceEnabled: boolean;
   onInspectImage?: () => void;
+  onPocketMode?: () => void;
   live?: {
     micOn: boolean;
     userSpeaking: boolean;
@@ -34,6 +35,7 @@ export function ArtworkDetailView({
   onStop,
   voiceEnabled,
   onInspectImage,
+  onPocketMode,
   live,
 }: ArtworkDetailViewProps) {
   const [draft, setDraft] = useState("");
@@ -89,7 +91,7 @@ export function ArtworkDetailView({
   return (
     <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        <div className="settle space-y-6">
+        <div className="settle space-y-5">
           {/* ── Top Header ── */}
           <header className="flex items-center gap-3.5 pt-1">
             <button
@@ -156,10 +158,22 @@ export function ArtworkDetailView({
               ))}
             </div>
 
-            <p className="mt-3 text-lg font-medium leading-relaxed text-gray-900">
+            <p className="mt-3 text-[17px] font-medium leading-relaxed text-gray-900">
               {displayLine}
             </p>
           </section>
+
+          {/* ── Natural Pocket Mode Action ── */}
+          {onPocketMode && (
+            <button
+              type="button"
+              onClick={onPocketMode}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-gray-200 bg-gray-50/80 py-3 px-4 text-xs font-semibold text-gray-700 hover:border-gray-300 hover:bg-gray-100 transition active:scale-[0.98]"
+            >
+              <span>🎧</span>
+              <span>Earbuds in? Turn screen dark (pocket mode)</span>
+            </button>
+          )}
 
           {/* ── WANT TO GO FURTHER? ── */}
           <section className="space-y-3 pt-1">

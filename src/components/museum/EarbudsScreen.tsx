@@ -1,5 +1,6 @@
 // Step 3: "Earbuds in. Screen dark."
 // Exactly matching Sheet 2, Phone 3.
+// Designed to fit 100% within the viewport height without scrolling or zooming out.
 import { useCallback, useEffect } from "react";
 
 type EarbudsScreenProps = {
@@ -12,7 +13,7 @@ type EarbudsScreenProps = {
 };
 
 // 9 symmetrical waveform bars
-const BAR_HEIGHTS = [24, 36, 48, 64, 80, 64, 48, 36, 24];
+const BAR_HEIGHTS = [18, 28, 38, 52, 64, 52, 38, 28, 18];
 
 export function EarbudsScreen({
   caption,
@@ -55,11 +56,14 @@ export function EarbudsScreen({
           onTap();
         }
       }}
-      className="settle fixed inset-0 z-50 flex select-none flex-col justify-between bg-[#121626] text-white"
+      className="settle fixed inset-0 z-50 flex h-dvh max-h-dvh select-none flex-col justify-between overflow-hidden bg-[#121626] text-white"
       style={{ touchAction: "manipulation" }}
     >
-      {/* Top bar with subtle back/exit button */}
-      <div className="flex items-center justify-end px-6 pt-[max(1.5rem,env(safe-area-inset-top))]">
+      {/* ── Top Bar ── */}
+      <div className="flex w-full items-center justify-between px-6 pt-[max(1rem,env(safe-area-inset-top))]">
+        <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">
+          Earbuds in · Screen dark
+        </span>
         {onExit && (
           <button
             type="button"
@@ -67,17 +71,17 @@ export function EarbudsScreen({
               e.stopPropagation();
               onExit();
             }}
-            className="rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white/70 backdrop-blur-md hover:bg-white/20 transition"
+            className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/70 backdrop-blur-md transition hover:bg-white/20 active:scale-95"
           >
-            Leave dark screen
+            ✕ Exit
           </button>
         )}
       </div>
 
-      {/* Main Content: Waveform, Caption, Pause button */}
-      <div className="flex flex-col items-center justify-center px-8">
+      {/* ── Center Content: Waveform, Caption, Pause Button ── */}
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-2">
         {/* 9-bar Periwinkle Waveform */}
-        <div className="flex h-24 items-center justify-center gap-2" aria-hidden="true">
+        <div className="flex h-16 items-center justify-center gap-1.5 sm:h-20 sm:gap-2" aria-hidden="true">
           {BAR_HEIGHTS.map((baseHeight, i) => (
             <span
               key={i}
@@ -89,14 +93,14 @@ export function EarbudsScreen({
                     ? `earbuds-dance 1s ease-in-out ${(i * 0.11).toFixed(2)}s infinite alternate`
                     : "none",
                 transformOrigin: "center",
-                opacity: paused ? 0.4 : 1,
+                opacity: paused ? 0.35 : 1,
               }}
             />
           ))}
         </div>
 
         {/* Caption */}
-        <p className="mt-10 max-w-sm text-center text-xl font-normal leading-relaxed text-white">
+        <p className="mt-6 max-w-xs text-center text-lg font-normal leading-relaxed text-white sm:mt-8 sm:text-xl">
           {caption || "Talking about the small one on your left."}
         </p>
 
@@ -108,13 +112,13 @@ export function EarbudsScreen({
             onPause();
           }}
           aria-label={paused ? "Resume" : "Pause"}
-          className="mt-12 grid size-20 place-items-center rounded-full border-2 border-white bg-transparent text-white transition hover:scale-105 active:scale-95"
+          className="mt-6 grid size-16 place-items-center rounded-full border-2 border-white bg-transparent text-white transition hover:scale-105 active:scale-95 sm:mt-8 sm:size-18"
         >
           {paused ? (
             /* Play Icon */
             <svg
-              width="28"
-              height="28"
+              width="24"
+              height="24"
               viewBox="0 0 24 24"
               fill="currentColor"
               className="translate-x-0.5"
@@ -123,21 +127,35 @@ export function EarbudsScreen({
             </svg>
           ) : (
             /* Pause Icon */
-            <div className="flex gap-2">
-              <span className="h-6 w-1.5 rounded-xs bg-white" />
-              <span className="h-6 w-1.5 rounded-xs bg-white" />
+            <div className="flex gap-1.5">
+              <span className="h-5 w-1.5 rounded-xs bg-white" />
+              <span className="h-5 w-1.5 rounded-xs bg-white" />
             </div>
           )}
         </button>
 
         {/* Note below */}
-        <p className="mt-8 text-center text-sm font-normal text-[#858b9f]">
+        <p className="mt-4 text-center text-xs font-normal text-[#858b9f] sm:mt-6 sm:text-sm">
           You do not need to look at this.
         </p>
       </div>
 
-      {/* Bottom spacer */}
-      <div className="pb-[max(2rem,env(safe-area-inset-bottom))]" />
+      {/* ── Bottom Action: Take Phone Out ── */}
+      <div className="flex justify-center pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        {onExit && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onExit();
+            }}
+            className="flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-semibold text-white/90 backdrop-blur-md transition hover:bg-white/20 active:scale-95"
+          >
+            <span>📱</span>
+            <span>Take phone out (show screen)</span>
+          </button>
+        )}
+      </div>
 
       {/* Waveform Keyframe */}
       <style>{`

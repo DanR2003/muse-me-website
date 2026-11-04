@@ -25,7 +25,7 @@ import {
   type QuizAnswer,
   type VisitorPreferences,
 } from "@/lib/visitor-preferences";
-import { getArtworkPick } from "@/lib/room-picks";
+import { getArtworkPick, getCuratedAnswer } from "@/lib/room-picks";
 
 // 3D room lazy-loaded for 3D view mode
 const MuseumScene = lazy(() => import("@/components/museum/MuseumScene"));
@@ -65,7 +65,7 @@ function Index() {
   // Stored preferences state
   const [savedQuizAnswers, setSavedQuizAnswers] = useState<QuizAnswer[]>([]);
 
-  // Default stage: ALWAYS start at "quiz" (Screen 0 Welcome) unless URL specifically requested a step
+  // Default stage: ALWAYS start at "quiz" unless URL specifies otherwise
   const [stage, setStage] = useState<AppStage>(() => {
     if (typeof window !== "undefined") {
       const param = new URLSearchParams(window.location.search).get("step");
@@ -84,6 +84,12 @@ function Index() {
   const [paused, setPaused] = useState(false);
   const [roomNumber, setRoomNumber] = useState(3);
   const [roomName, setRoomName] = useState("GOLDEN AGE");
+
+  // Offline / Demo Speech Simulation state (works without any OpenAI API keys)
+  const [offlineCaption, setOfflineCaption] = useState<string>(
+    "Twenty-six works in here. Three are worth your time. Start on your left.",
+  );
+  const [offlineSpeaking, setOfflineSpeaking] = useState<boolean>(false);
 
   // Modals & Navigation
   const [showCatalog, setShowCatalog] = useState(false);
@@ -110,6 +116,59 @@ function Index() {
     return map;
   }, [hangings]);
 
+  // Speech helper: uses browser SpeechSynthesis or animated timer fallback
+  const speakText = (text: string) => {
+    setOfflineCaption(text);
+    setOfflineSpeaking(true);
+    setPaused(false);
+
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 1.0;
+        utterance.pitch = 1.0;
+        utterance.onend = () => setOfflineSpeaking(false);
+        utterance.onerror = () => setOfflineSpeaking(false);
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        const durationMs = Math.max(3000, text.split(" ").length * 320);
+        setTimeout(() => setOfflineSpeaking(false), durationMs);
+      }
+    } else {
+      const durationMs = Math.max(3000, text.split(" ").length * 320);
+      setTimeout(() => setOfflineSpeaking(false), durationMs);
+    }
+  };
+
+  const stopAllSpeech = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
+    setOfflineSpeaking(false);
+    guide.stop();
+  };
+
+  const togglePause = () => {
+    if (offlineSpeaking || guide.speaking) {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        if (!paused) {
+          window.speechSynthesis.pause();
+          setPaused(true);
+        } else {
+          window.speechSynthesis.resume();
+          setPaused(false);
+        }
+      } else {
+        setPaused((p) => !p);
+      }
+    } else {
+      setPaused(false);
+    }
+  };
+
   // ── Step 1: Quiz completion ──
   const handleQuizComplete = (answers: QuizAnswer[]) => {
     setSavedQuizAnswers(answers);
@@ -133,9 +192,10 @@ function Index() {
     const summary = preferenceSummary(prefs);
     guide.applyPreferences(summary);
 
-    // Default to voice connection
+    // Unlock audio and start room introduction
     unlockAudio();
     void guide.connectRealtime();
+    speakText("Twenty-six works in here. Three are worth your time. Start on your left.");
     setStage("room");
   };
 
@@ -146,6 +206,10 @@ function Index() {
     guide.warmUp(hanging.art);
     void guide.describe(hanging.art);
 
+    // Speak opening line for this painting
+    const pick = getArtworkPick(hanging.art.id);
+    speakText(pick.openingLine);
+
     setHeardHangings((prev) =>
       prev.some((h) => h.art.id === hanging.art.id) ? prev : [...prev, hanging],
     );
@@ -153,14 +217,21 @@ function Index() {
     setStage("artwork");
   };
 
+  // ── Step 5: Question sent on Artwork View ──
+  const handleSendQuestion = (text: string, art: Artwork) => {
+    void guide.say(text, art);
+    const curated = getCuratedAnswer(art.id, text);
+    speakText(curated);
+  };
+
   // ── Step 5: Back to Room from Artwork ──
   const handleBackToRoom = () => {
+    stopAllSpeech();
     if (activeHanging) {
       guide.prepareReturn(activeHanging.art);
     }
     setActiveHanging(null);
 
-    // If user has heard all 3 works, offer room summary
     if (heardHangings.length >= hangings.length) {
       setStage("summary");
     } else {
@@ -170,15 +241,18 @@ function Index() {
 
   // ── Step 6: Room Summary actions ──
   const handleNextRoom = () => {
+    stopAllSpeech();
     const nextNum = roomNumber + 1;
     setRoomNumber(nextNum);
     setRoomName(nextNum === 4 ? "IMPRESSIONISM" : "MODERN MASTERS");
     setHeardHangings([]);
     setHangings(hangRoom());
+    speakText(`Welcome to Room ${nextNum}. Three new works have been selected for you.`);
     setStage("room");
   };
 
   const handleSelectSpecificRoom = (num: number, name: string) => {
+    stopAllSpeech();
     setRoomNumber(num);
     setRoomName(name);
     setHeardHangings([]);
@@ -187,6 +261,7 @@ function Index() {
   };
 
   const handleResetFlow = () => {
+    stopAllSpeech();
     try {
       sessionStorage.removeItem("whisper-preferences");
     } catch {}
@@ -198,15 +273,17 @@ function Index() {
   };
 
   const effectiveArtworkHanging = activeHanging ?? hangings[0]!;
+  const currentCaption = guide.caption || offlineCaption;
+  const isCurrentlySpeaking = guide.speaking || offlineSpeaking;
 
   return (
-    <div className="relative min-h-screen">
-      {/* ── Persistent Floating Step Navigator ── */}
+    <div className="relative min-h-dvh bg-white font-sans text-gray-900 select-none">
+      {/* ── Persistent Floating Step Navigator (for quick testing) ── */}
       <div className="fixed top-3 right-3 z-50">
         <button
           type="button"
           onClick={() => setShowStepSwitcher((v) => !v)}
-          className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white/90 px-3.5 py-1.5 text-xs font-semibold text-gray-800 shadow-md backdrop-blur-md hover:bg-white active:scale-95 transition"
+          className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white/95 px-3.5 py-1.5 text-xs font-semibold text-gray-800 shadow-md backdrop-blur-md hover:bg-white active:scale-95 transition"
         >
           <span>📑 Steps</span>
           <svg
@@ -287,28 +364,14 @@ function Index() {
         />
       )}
 
-      {/* ── Step 3 View: Earbuds Pocket Mode ── */}
+      {/* ── Step 3 View: Earbuds Pocket Mode (Screen Dark) ── */}
       {stage === "earbuds" && (
         <EarbudsScreen
-          caption={guide.caption || "Talking about the small one on your left."}
-          speaking={guide.speaking}
+          caption={currentCaption}
+          speaking={isCurrentlySpeaking}
           paused={paused}
-          onPause={() => {
-            if (guide.speaking) {
-              guide.stop();
-              setPaused(true);
-            } else {
-              setPaused(false);
-            }
-          }}
-          onTap={() => {
-            if (guide.speaking) {
-              guide.stop();
-              setPaused(true);
-            } else {
-              setPaused(false);
-            }
-          }}
+          onPause={togglePause}
+          onTap={togglePause}
           onExit={() => setStage(activeHanging ? "artwork" : "room")}
         />
       )}
@@ -317,15 +380,16 @@ function Index() {
       {stage === "artwork" && (
         <ArtworkDetailView
           artwork={effectiveArtworkHanging.art}
-          caption={guide.caption}
-          speaking={guide.speaking}
+          caption={currentCaption}
+          speaking={isCurrentlySpeaking}
           thinking={guide.thinking}
           suggestions={getArtworkPick(effectiveArtworkHanging.art.id).questions}
           onBack={handleBackToRoom}
-          onSend={(text) => void guide.say(text, effectiveArtworkHanging.art)}
-          onStop={guide.stop}
-          voiceEnabled={guide.voiceEnabled}
+          onSend={(text) => handleSendQuestion(text, effectiveArtworkHanging.art)}
+          onStop={stopAllSpeech}
+          voiceEnabled={true}
           onInspectImage={() => setStage("artwork-image")}
+          onPocketMode={() => setStage("earbuds")}
           live={
             guide.realtime
               ? {
@@ -369,7 +433,7 @@ function Index() {
           <RealtimeControls
             status={guide.realtimeStatus}
             voiceEnabled={guide.voiceEnabled}
-            caption={guide.caption}
+            caption={currentCaption}
             error={guide.realtimeError}
             connectionDetail={guide.connectionDetail}
             micOn={guide.micOn}
@@ -410,8 +474,8 @@ function Index() {
             roomNumber={roomNumber}
             roomName={roomName}
             hangings={hangings}
-            caption={guide.caption || "Twenty-six works in here. Three are worth your time. Start on your left."}
-            speaking={guide.speaking}
+            caption={currentCaption}
+            speaking={isCurrentlySpeaking}
             onSelectArtwork={handleSelectArtwork}
             onWrongRoom={() => setShowRoomPicker(true)}
             onSeeAllWorks={() => setShowCatalog(true)}
@@ -645,7 +709,7 @@ function Classic3DMuseum({
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth="2.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"

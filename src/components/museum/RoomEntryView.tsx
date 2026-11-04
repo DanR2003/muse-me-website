@@ -30,11 +30,10 @@ export function RoomEntryView({
   return (
     <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        <div className="settle space-y-6">
+        <div className="settle space-y-5">
           {/* ── Top Header ── */}
           <header className="flex items-start justify-between pt-1">
             <div className="flex items-start gap-2">
-              {/* Location pin icon */}
               <svg
                 width="20"
                 height="20"
@@ -83,7 +82,9 @@ export function RoomEntryView({
                     className="w-[2.5px] rounded-full bg-white transition-all"
                     style={{
                       height: `${h}px`,
-                      animation: speaking ? `wave 1s ease-in-out ${(i * 0.12).toFixed(2)}s infinite alternate` : "none",
+                      animation: speaking
+                        ? `wave 1s ease-in-out ${(i * 0.12).toFixed(2)}s infinite alternate`
+                        : "none",
                     }}
                   />
                 ))}
@@ -98,6 +99,18 @@ export function RoomEntryView({
                 "Twenty-six works in here. Three are worth your time. Start on your left."}
             </p>
           </section>
+
+          {/* ── Natural Pocket Mode Prompt ── */}
+          {onPocketMode && (
+            <button
+              type="button"
+              onClick={onPocketMode}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-gray-200 bg-gray-50/80 py-3 px-4 text-xs font-semibold text-gray-700 hover:border-gray-300 hover:bg-gray-100 transition active:scale-[0.98]"
+            >
+              <span>🎧</span>
+              <span>Earbuds in? Turn screen dark (pocket mode)</span>
+            </button>
+          )}
 
           {/* ── PICKED FOR YOU Section ── */}
           <section className="space-y-3 pt-1">
@@ -165,19 +178,7 @@ export function RoomEntryView({
           </section>
         </div>
 
-        {/* Bottom utility controls */}
-        {onPocketMode && (
-          <div className="pt-6 pb-1 text-center">
-            <button
-              type="button"
-              onClick={onPocketMode}
-              className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-gray-50 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition"
-            >
-              <span>🎧</span>
-              <span>Screen dark (pocket mode)</span>
-            </button>
-          </div>
-        )}
+        <div className="pb-1 pt-6" />
       </div>
     </div>
   );
