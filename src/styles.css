@@ -61,6 +61,10 @@
 
 @layer base {
   * { border-color: var(--color-border); }
+  html, body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);

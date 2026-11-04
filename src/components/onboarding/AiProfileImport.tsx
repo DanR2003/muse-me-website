@@ -140,7 +140,7 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
               onChange={(e) => setProfile(e.target.value)}
               rows={4}
               placeholder="e.g. Prefers storytelling, clear historical milestones, no jargon..."
-              className="mt-3 w-full resize-none rounded-xl border border-gray-200 bg-gray-50/50 p-3 text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1e295d] focus:bg-white focus:outline-none"
+              className="mt-3 w-full resize-none rounded-xl border border-gray-200 bg-gray-50/50 p-3 text-base sm:text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1e295d] focus:bg-white focus:outline-none"
             />
           </div>
         </div>

@@ -64,8 +64,8 @@ export function OnboardingQuiz({ onComplete }: OnboardingQuizProps) {
   }, [step]);
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none">
-      <div className="mx-auto flex h-full w-full max-w-md flex-col px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]">
+    <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
+      <div className="mx-auto flex min-h-full w-full max-w-md flex-col px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]">
         {/* ── Screen 0: Welcome Intro ── */}
         {isIntro ? (
           <div className="settle flex flex-1 flex-col justify-between">

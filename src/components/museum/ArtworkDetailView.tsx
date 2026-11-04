@@ -265,7 +265,7 @@ export function ArtworkDetailView({
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Type instead…"
                 aria-label="Type your question"
-                className="w-full rounded-full border-2 border-gray-200 bg-white py-3 px-5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1e295d] focus:outline-none"
+                className="w-full rounded-full border-2 border-gray-200 bg-white py-3 px-5 text-base sm:text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1e295d] focus:outline-none"
               />
               {draft.trim() && (
                 <button
