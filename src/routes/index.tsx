@@ -13,6 +13,7 @@ import { ZoomableImage } from "@/components/museum/ZoomableImage";
 
 import { OnboardingQuiz } from "@/components/onboarding/OnboardingQuiz";
 import { AiProfileImport } from "@/components/onboarding/AiProfileImport";
+import { RoomLocatorView, type RoomInfo } from "@/components/museum/RoomLocatorView";
 import { EarbudsScreen } from "@/components/museum/EarbudsScreen";
 import { RoomEntryView } from "@/components/museum/RoomEntryView";
 import { ArtworkDetailView } from "@/components/museum/ArtworkDetailView";
@@ -51,6 +52,7 @@ export const Route = createFileRoute("/")({
 type AppStage =
   | "quiz"          // Step 1: Preference quiz ("Say how you want to be talked to")
   | "ai-profile"    // Step 2: External AI profile import ("Or let the AI you already use answer for you")
+  | "locator"       // Natural transition: Indoor beacon locator or choose gallery room
   | "room"          // Step 4: Room entry with 3 curated picks ("Walk in. It starts, and it picks.")
   | "earbuds"       // Step 3: Minimal dark pocket screen ("Earbuds in. Screen dark.")
   | "artwork"       // Step 5: Conversational artwork view ("Then it is just the talking")
@@ -71,7 +73,7 @@ function Index() {
       const param = new URLSearchParams(window.location.search).get("step");
       if (
         param &&
-        ["quiz", "ai-profile", "room", "earbuds", "artwork", "summary", "3d-gallery"].includes(param)
+        ["quiz", "ai-profile", "locator", "room", "earbuds", "artwork", "summary", "3d-gallery"].includes(param)
       ) {
         return param as AppStage;
       }
@@ -192,6 +194,17 @@ function Index() {
     const summary = preferenceSummary(prefs);
     guide.applyPreferences(summary);
 
+    // Transition naturally into room detection/locator
+    setStage("locator");
+  };
+
+  // ── Natural Room Locator Confirmation ──
+  const handleConfirmRoom = (room: RoomInfo) => {
+    setRoomNumber(room.num);
+    setRoomName(room.name);
+    setHeardHangings([]);
+    setHangings(hangRoom());
+
     // Unlock audio and start room introduction
     unlockAudio();
     void guide.connectRealtime();
@@ -310,6 +323,7 @@ function Index() {
               {[
                 { id: "quiz", label: "1. Welcome & Quiz", sheet: "Sheet 1" },
                 { id: "ai-profile", label: "2. AI Profile Import", sheet: "Sheet 1" },
+                { id: "locator", label: "📍 Gallery Beacon Locator", sheet: "Detect" },
                 { id: "room", label: "4. Room 3: Picked for you", sheet: "Sheet 2" },
                 { id: "artwork", label: "5. Artwork Detail", sheet: "Sheet 2" },
                 { id: "earbuds", label: "3. Pocket Mode (Dark)", sheet: "Sheet 2" },
@@ -362,6 +376,11 @@ function Index() {
           onSubmit={(text) => finishOnboarding(text)}
           onSkip={() => finishOnboarding(null)}
         />
+      )}
+
+      {/* ── Step: Natural Room Locator (Indoor Beacon Detection / Choose Room) ── */}
+      {stage === "locator" && (
+        <RoomLocatorView onConfirmRoom={handleConfirmRoom} />
       )}
 
       {/* ── Step 3 View: Earbuds Pocket Mode (Screen Dark) ── */}

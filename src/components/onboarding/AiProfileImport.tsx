@@ -1,5 +1,5 @@
-// Step 2: "Or let the AI you already use answer for you" (optional)
-// Exactly matching Sheet 1, Phone 3.
+// Step 2: Optional AI Profile Import
+// Clean, natural, professional English copy.
 import { useCallback, useRef, useState } from "react";
 import { AI_PROFILE_PROMPT } from "@/lib/visitor-preferences";
 
@@ -46,16 +46,24 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
     <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(1.75rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]">
         <div className="settle space-y-6">
-          {/* Title */}
-          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-gray-950 leading-tight">
-            Already have an AI that knows you?
-          </h1>
+          {/* Header */}
+          <div>
+            <span className="text-xs font-bold uppercase tracking-wider text-[#1e295d]">
+              Optional Step
+            </span>
+            <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-gray-950 leading-tight">
+              Already have an AI that knows your style?
+            </h1>
+            <p className="mt-2 text-sm text-gray-500 font-normal">
+              You can import explanation preferences from ChatGPT, Claude, or Gemini.
+            </p>
+          </div>
 
-          {/* SEND IT THIS card */}
+          {/* COPY PROMPT Card */}
           <div className="relative rounded-2xl bg-[#f4f2ec] p-5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-gray-600">
-                SEND IT THIS
+                PROMPT TO COPY
               </span>
               <button
                 type="button"
@@ -105,12 +113,11 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
             )}
           </div>
 
-          {/* Privacy note */}
-          <p className="text-sm leading-relaxed text-gray-500 font-normal">
-            That is the whole prompt. Nothing hidden, nothing about you leaves your chat.
+          <p className="text-xs leading-relaxed text-gray-400 font-normal">
+            This asks only about how you like topics explained. No personal data leaves your device.
           </p>
 
-          {/* Drop / Paste box */}
+          {/* Paste Input Area */}
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -123,22 +130,22 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
             }`}
           >
             <label className="block text-base font-bold text-gray-900" htmlFor="ai-answer-input">
-              Paste its answer here
+              Paste AI response here
             </label>
-            <p className="mt-0.5 text-xs text-gray-400">or drop the file it gave you</p>
+            <p className="mt-0.5 text-xs text-gray-400">or drop a text file</p>
             <textarea
               id="ai-answer-input"
               ref={textareaRef}
               value={profile}
               onChange={(e) => setProfile(e.target.value)}
               rows={4}
-              placeholder="e.g. Likes direct analogies, concise points..."
+              placeholder="e.g. Prefers storytelling, clear historical milestones, no jargon..."
               className="mt-3 w-full resize-none rounded-xl border border-gray-200 bg-gray-50/50 p-3 text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1e295d] focus:bg-white focus:outline-none"
             />
           </div>
         </div>
 
-        {/* Bottom actions */}
+        {/* Bottom Actions */}
         <div className="settle flex flex-col items-center gap-4 pt-6 pb-2">
           <button
             type="button"
@@ -150,7 +157,7 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
                 : "cursor-not-allowed bg-gray-200 text-gray-400"
             }`}
           >
-            Use this
+            Apply Profile
           </button>
 
           <button
@@ -158,7 +165,7 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
             onClick={onSkip}
             className="text-base font-medium text-gray-500 hover:text-gray-800 transition"
           >
-            Skip, I will just tap
+            Skip for now
           </button>
         </div>
       </div>

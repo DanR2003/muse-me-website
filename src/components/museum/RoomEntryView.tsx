@@ -64,9 +64,9 @@ export function RoomEntryView({
               <button
                 type="button"
                 onClick={onWrongRoom}
-                className="rounded-2xl border-2 border-gray-200 px-4 py-2 text-xs font-semibold text-gray-700 hover:border-gray-300 hover:bg-gray-50 active:scale-95 transition"
+                className="rounded-2xl border-2 border-gray-200 px-3.5 py-1.5 text-xs font-semibold text-gray-700 hover:border-gray-300 hover:bg-gray-50 active:scale-95 transition"
               >
-                Wrong room?
+                Change room
               </button>
             )}
           </header>
@@ -90,7 +90,7 @@ export function RoomEntryView({
                 ))}
               </div>
               <span className="text-xs font-bold uppercase tracking-widest text-white/90">
-                TALKING NOW
+                NOW SPEAKING
               </span>
             </div>
 
@@ -119,7 +119,7 @@ export function RoomEntryView({
                 PICKED FOR YOU
               </h2>
               <p className="text-xs text-gray-500 font-normal mt-0.5">
-                from your answers, and what you have asked so far
+                Tailored to your preferences and questions
               </p>
             </div>
 

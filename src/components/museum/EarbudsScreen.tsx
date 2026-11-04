@@ -13,7 +13,7 @@ type EarbudsScreenProps = {
 };
 
 // 9 symmetrical waveform bars
-const BAR_HEIGHTS = [18, 28, 38, 52, 64, 52, 38, 28, 18];
+const BAR_HEIGHTS = [14, 22, 30, 40, 50, 40, 30, 22, 14];
 
 export function EarbudsScreen({
   caption,
@@ -60,7 +60,7 @@ export function EarbudsScreen({
       style={{ touchAction: "manipulation" }}
     >
       {/* ── Top Bar ── */}
-      <div className="flex w-full items-center justify-between px-6 pt-[max(1rem,env(safe-area-inset-top))]">
+      <div className="flex w-full items-center justify-between px-5 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">
           Earbuds in · Screen dark
         </span>
@@ -81,11 +81,11 @@ export function EarbudsScreen({
       {/* ── Center Content: Waveform, Caption, Pause Button ── */}
       <div className="flex flex-1 flex-col items-center justify-center px-6 py-2">
         {/* 9-bar Periwinkle Waveform */}
-        <div className="flex h-16 items-center justify-center gap-1.5 sm:h-20 sm:gap-2" aria-hidden="true">
+        <div className="flex h-14 items-center justify-center gap-1 sm:h-16 sm:gap-1.5" aria-hidden="true">
           {BAR_HEIGHTS.map((baseHeight, i) => (
             <span
               key={i}
-              className="w-1.5 rounded-full bg-[#8f9df0] transition-all"
+              className="w-1 rounded-full bg-[#8f9df0] transition-all sm:w-1.5"
               style={{
                 height: `${baseHeight}px`,
                 animation:
@@ -100,7 +100,7 @@ export function EarbudsScreen({
         </div>
 
         {/* Caption */}
-        <p className="mt-6 max-w-xs text-center text-lg font-normal leading-relaxed text-white sm:mt-8 sm:text-xl">
+        <p className="mt-5 max-w-xs text-center text-base font-normal leading-relaxed text-white sm:mt-6 sm:text-lg">
           {caption || "Talking about the small one on your left."}
         </p>
 
@@ -112,13 +112,13 @@ export function EarbudsScreen({
             onPause();
           }}
           aria-label={paused ? "Resume" : "Pause"}
-          className="mt-6 grid size-16 place-items-center rounded-full border-2 border-white bg-transparent text-white transition hover:scale-105 active:scale-95 sm:mt-8 sm:size-18"
+          className="mt-5 grid size-14 place-items-center rounded-full border-2 border-white bg-transparent text-white transition hover:scale-105 active:scale-95 sm:mt-6 sm:size-16"
         >
           {paused ? (
             /* Play Icon */
             <svg
-              width="24"
-              height="24"
+              width="20"
+              height="20"
               viewBox="0 0 24 24"
               fill="currentColor"
               className="translate-x-0.5"
@@ -128,20 +128,20 @@ export function EarbudsScreen({
           ) : (
             /* Pause Icon */
             <div className="flex gap-1.5">
-              <span className="h-5 w-1.5 rounded-xs bg-white" />
-              <span className="h-5 w-1.5 rounded-xs bg-white" />
+              <span className="h-4.5 w-1 rounded-xs bg-white" />
+              <span className="h-4.5 w-1 rounded-xs bg-white" />
             </div>
           )}
         </button>
 
         {/* Note below */}
-        <p className="mt-4 text-center text-xs font-normal text-[#858b9f] sm:mt-6 sm:text-sm">
+        <p className="mt-3 text-center text-xs font-normal text-[#858b9f] sm:mt-5 sm:text-sm">
           You do not need to look at this.
         </p>
       </div>
 
       {/* ── Bottom Action: Take Phone Out ── */}
-      <div className="flex justify-center pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <div className="flex justify-center pb-[max(1rem,env(safe-area-inset-bottom))]">
         {onExit && (
           <button
             type="button"
@@ -149,7 +149,7 @@ export function EarbudsScreen({
               e.stopPropagation();
               onExit();
             }}
-            className="flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-semibold text-white/90 backdrop-blur-md transition hover:bg-white/20 active:scale-95"
+            className="flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-white/90 backdrop-blur-md transition hover:bg-white/20 active:scale-95"
           >
             <span>📱</span>
             <span>Take phone out (show screen)</span>
