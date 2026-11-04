@@ -3,7 +3,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { DEFAULT_ROOM, parseRoom, type RoomPlan, type Vec } from "@/lib/navigation/room";
+import {
+  DEFAULT_ROOM,
+  parseRoom,
+  viewingSpot,
+  type RoomPlan,
+  type Vec,
+} from "@/lib/navigation/room";
+import { CalibrationRecorder } from "@/lib/navigation/calibration";
 import {
   DeadReckoning,
   DEFAULT_SETTINGS,
@@ -11,7 +18,7 @@ import {
   type TrackState,
 } from "@/lib/navigation/pdr";
 import { requestSensors, subscribeSensors, type SensorStatus } from "@/lib/navigation/sensors";
-import { NavigationLog } from "@/lib/navigation/log";
+import { downloadFile, NavigationLog, stamp } from "@/lib/navigation/log";
 
 export const Route = createFileRoute("/navigation")({
   head: () => ({ meta: [{ title: "Real-life navigation — Whisper" }] }),
@@ -55,6 +62,7 @@ function Navigation() {
   const [settings, setSettings] = useState<PdrSettings>(DEFAULT_SETTINGS);
   const tracker = useRef<DeadReckoning | null>(null);
   const log = useRef(new NavigationLog());
+  const calibration = useRef(new CalibrationRecorder());
   const [status, setStatus] = useState<SensorStatus>("idle");
   const [simulating, setSimulating] = useState(false);
   const [, setFrame] = useState(0); // redraws the readouts ~10 times a second
@@ -76,7 +84,13 @@ function Navigation() {
   const record = useCallback((event: string, time = performance.now()) => {
     if (tracker.current) log.current.add(time, event, tracker.current);
   }, []);
-  const recordStep = useCallback(() => record("step"), [record]);
+  const onStep = useCallback(
+    (time = performance.now()) => {
+      record("step", time);
+      if (tracker.current) calibration.current.step(time, tracker.current);
+    },
+    [record],
+  );
 
   // Real sensors: every motion sample may be a step; the log keeps 5 rows a second plus every step.
   useEffect(() => {
@@ -86,28 +100,72 @@ function Navigation() {
       onMotion: (time, magnitude) => {
         const t = tracker.current;
         if (!t) return;
-        if (t.motion(time, magnitude)) record("step", time);
+        if (t.motion(time, magnitude)) onStep(time);
         else if (time - lastRow >= 200) {
           lastRow = time;
           record("sample", time);
+          calibration.current.sample(t);
         }
       },
-      onHeading: (time, degrees) => tracker.current?.compass(time, degrees),
+      onHeading: (time, degrees, accuracy) => tracker.current?.compass(time, degrees, accuracy),
     });
-  }, [status, record]);
+  }, [status, record, onStep]);
+
+  // Every (re)start on the start spot also begins a new calibration walk.
+  const begin = (event: string, reference?: number) => {
+    const t = tracker.current;
+    if (!t) return;
+    if (reference === undefined) t.start();
+    else t.start(reference);
+    calibration.current.begin(performance.now(), room);
+    record(event);
+  };
 
   const start = async () => {
     const result = await requestSensors();
     setStatus(result);
     if (result !== "granted") return;
     setSimulating(false);
-    tracker.current?.start();
-    record("start");
+    begin("start");
   };
 
-  const backToStart = () => {
-    tracker.current?.start();
-    record("back_to_start");
+  const backToStart = () => begin("back_to_start");
+
+  // Tapping an artwork: "I'm standing in front of it now."
+  const arrive = (artworkId: string) => {
+    const t = tracker.current;
+    const art = room.artworks.find((a) => a.id === artworkId);
+    if (!t || !art || calibration.current.phase !== "outward") return;
+    const time = performance.now();
+    calibration.current.arrive(time, art, t);
+    record(`arrived:${artworkId}`, time);
+  };
+
+  const backAtStart = () => {
+    const t = tracker.current;
+    if (!t) return;
+    const time = performance.now();
+    record("back_at_start", time); // logged before the position snaps back, to keep the drift
+    calibration.current.backAtStart(time, t);
+  };
+
+  // Use where the walk found the works as the room plan.
+  const useMeasured = () => {
+    applyRoom(calibration.current.measuredRoom(room));
+  };
+
+  const finish = () => {
+    const report = calibration.current.report(room, settings, {
+      sensors: simulating ? "simulator" : "phone",
+      device: navigator.userAgent,
+      forwardCompassDeg: tracker.current?.forwardReference ?? null,
+    });
+    downloadFile(
+      `calibration-${stamp()}.json`,
+      JSON.stringify(report, null, 2),
+      "application/json",
+    );
+    record("calibration_finished");
   };
 
   const applySettings = (next: PdrSettings) => {
@@ -121,6 +179,7 @@ function Navigation() {
     setRoom(next);
     localStorage.setItem(ROOM_KEY, JSON.stringify(next));
     tracker.current = new DeadReckoning(next, settings);
+    calibration.current = new CalibrationRecorder(); // a walk in the old room no longer applies
     record("room");
   };
 
@@ -138,7 +197,8 @@ function Navigation() {
         <p className="mt-3 text-sm text-muted-foreground text-pretty">
           Stand on the start spot at the near end of the room and face the far wall. Hold the phone
           in your hand, pointing forward. Tap Start, then walk: your position stays on the start
-          spot until your first step.
+          spot until your first step. To measure the room, walk from the start spot to each artwork
+          in turn and back.
         </p>
 
         <div className="mt-5 flex gap-2">
@@ -157,7 +217,11 @@ function Navigation() {
 
         {t && (
           <>
-            <RoomMap room={room} tracker={t} />
+            <RoomMap
+              room={room}
+              tracker={t}
+              onArtwork={calibration.current.phase === "outward" ? arrive : undefined}
+            />
             <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <Readout label="State" value={STATE_TEXT[t.state(now)]} wide />
               <Readout label="Steps" value={String(t.steps)} />
@@ -176,16 +240,48 @@ function Navigation() {
             </div>
 
             <h2 className="mt-6 text-sm font-medium">Artworks</h2>
+            {calibration.current.phase === "outward" && (
+              <p className="mt-1 text-xs text-muted-foreground text-pretty">
+                Calibration: walk to an artwork, stand in front of it, and tap "I'm here" next to
+                it.
+              </p>
+            )}
             <ul className="mt-2 divide-y rounded-md border text-sm">
               {targets.map((a) => (
                 <li key={a.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <span className="truncate">{a.name}</span>
-                  <span className="shrink-0 tabular-nums text-muted-foreground">
-                    {a.distance.toFixed(1)} m · {direction(a.off)}
+                  <span className="min-w-0">
+                    <span className="block truncate">
+                      {a.name} <span className="text-muted-foreground">({side(room, a.id)})</span>
+                    </span>
+                    <span className="block tabular-nums text-xs text-muted-foreground">
+                      {a.distance.toFixed(1)} m · {direction(a.off)}
+                    </span>
                   </span>
+                  {calibration.current.phase === "outward" && (
+                    <Button size="sm" variant="outline" onClick={() => arrive(a.id)}>
+                      I'm here
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
+            {calibration.current.phase === "returning" && (
+              <div className="mt-3 rounded-md bg-muted p-3 text-sm">
+                <p className="text-pretty">
+                  Saved. Now walk back to the start spot (no need to face the far wall), then tap:
+                </p>
+                <Button className="mt-2 w-full" onClick={backAtStart}>
+                  I'm back at the start
+                </Button>
+              </div>
+            )}
+            {calibration.current.active && (
+              <CalibrationPanel
+                recorder={calibration.current}
+                onFinish={finish}
+                onUseMeasured={useMeasured}
+              />
+            )}
 
             <StepMeter level={t.stepLevel} settings={settings} />
 
@@ -195,12 +291,9 @@ function Navigation() {
                 active={simulating}
                 onToggle={(on) => {
                   setSimulating(on);
-                  if (on) {
-                    t.start(0);
-                    record("simulator_start");
-                  }
+                  if (on) begin("simulator_start", 0);
                 }}
-                onStep={recordStep}
+                onStep={onStep}
               />
             )}
 
@@ -229,6 +322,13 @@ const signed = (deg: number) => {
   const d = Math.round(deg > 180 ? deg - 360 : deg);
   return d > 0 ? `+${d}` : String(d);
 };
+// Where a work hangs as seen from the start spot.
+function side(room: RoomPlan, id: string) {
+  const a = room.artworks.find((w) => w.id === id);
+  if (!a) return "";
+  const dx = a.x - room.start.x;
+  return Math.abs(dx) < 0.3 ? "centre" : dx < 0 ? "left" : "right";
+}
 function direction(off: number) {
   const d = Math.round(Math.abs(off));
   return d <= 10 ? "ahead" : `${d}° ${off > 0 ? "right" : "left"}`;
@@ -244,7 +344,15 @@ function Readout({ label, value, wide }: { label: string; value: string; wide?: 
 }
 
 // The room from above: the start end at the bottom, the far wall at the top.
-function RoomMap({ room, tracker }: { room: RoomPlan; tracker: DeadReckoning }) {
+function RoomMap({
+  room,
+  tracker,
+  onArtwork,
+}: {
+  room: RoomPlan;
+  tracker: DeadReckoning;
+  onArtwork?: ((id: string) => void) | undefined;
+}) {
   const pad = 0.6;
   const w = room.width + pad * 2;
   const h = room.length + pad * 2;
@@ -293,26 +401,46 @@ function RoomMap({ room, tracker }: { room: RoomPlan; tracker: DeadReckoning }) 
           y2={sy(room.start.y) - 0.15}
         />
       </g>
-      {room.artworks.map((a) => (
-        <g key={a.id}>
-          <rect
-            x={sx(a.x) - 0.14}
-            y={sy(a.y) - 0.14}
-            width={0.28}
-            height={0.28}
-            className="fill-primary"
-          />
-          <text
-            x={sx(a.x) + (a.x <= 0.01 ? 0.22 : a.x >= room.width - 0.01 ? -0.22 : 0)}
-            y={sy(a.y) + (a.y >= room.length - 0.01 ? 0.45 : 0.08)}
-            textAnchor={a.x <= 0.01 ? "start" : a.x >= room.width - 0.01 ? "end" : "middle"}
-            fontSize={0.2}
-            className="fill-foreground"
+      {room.artworks.map((a) => {
+        const spot = viewingSpot(room, a);
+        const left = a.x <= 0.05;
+        const right = a.x >= room.width - 0.05;
+        return (
+          <g
+            key={a.id}
+            onClick={onArtwork ? () => onArtwork(a.id) : undefined}
+            className={onArtwork ? "cursor-pointer" : undefined}
           >
-            {a.name}
-          </text>
-        </g>
-      ))}
+            {/* Where the visitor stands to look at it. */}
+            <circle
+              cx={sx(spot.x)}
+              cy={sy(spot.y)}
+              r={0.14}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={0.025}
+              strokeDasharray="0.05 0.04"
+              opacity={0.6}
+            />
+            <rect
+              x={sx(a.x) - 0.14}
+              y={sy(a.y) - 0.14}
+              width={0.28}
+              height={0.28}
+              className="fill-primary"
+            />
+            <text
+              x={sx(a.x) + (left ? 0.05 : right ? -0.05 : 0)}
+              y={sy(a.y) + (left || right ? 0.45 : 0.62)}
+              textAnchor={left ? "start" : right ? "end" : "middle"}
+              fontSize={0.2}
+              className="fill-foreground"
+            >
+              {a.name}
+            </text>
+          </g>
+        );
+      })}
       <polyline
         points={tracker.path.map(pt).join(" ")}
         fill="none"
@@ -338,6 +466,65 @@ function RoomMap({ room, tracker }: { room: RoomPlan; tracker: DeadReckoning }) 
         start
       </text>
     </svg>
+  );
+}
+
+// The legs walked so far, and the file to send back for tuning.
+function CalibrationPanel({
+  recorder,
+  onFinish,
+  onUseMeasured,
+}: {
+  recorder: CalibrationRecorder;
+  onFinish: () => void;
+  onUseMeasured: () => void;
+}) {
+  const legs = recorder.legs;
+  return (
+    <div className="mt-4 rounded-md border p-3 text-sm">
+      <div className="font-medium">Calibration walk</div>
+      {legs.length ? (
+        <table className="mt-2 w-full text-xs tabular-nums">
+          <thead className="text-muted-foreground">
+            <tr className="text-left">
+              <th className="font-normal">Artwork</th>
+              <th className="font-normal">Steps</th>
+              <th className="font-normal">Found at</th>
+              <th className="font-normal">Back off by</th>
+            </tr>
+          </thead>
+          <tbody>
+            {legs.map((l, i) => (
+              <tr key={i}>
+                <td className="max-w-28 truncate pr-2">{l.artwork.name}</td>
+                <td>{l.steps}</td>
+                <td>
+                  {l.distanceM.toFixed(1)} m
+                  {l.directionDeg !== null && `, ${direction(l.directionDeg)}`}
+                </td>
+                <td>{l.return ? `${l.return.closureErrorM.toFixed(1)} m` : "…"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="mt-1 text-xs text-muted-foreground">
+          No artwork reached yet. Walk to the first one and tap "I'm here".
+        </p>
+      )}
+      <Button size="sm" className="mt-3 w-full" disabled={!legs.length} onClick={onFinish}>
+        Finish and download calibration file
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        className="mt-2 w-full"
+        disabled={!legs.length}
+        onClick={onUseMeasured}
+      >
+        Use the measured positions as the room plan
+      </Button>
+    </div>
   );
 }
 

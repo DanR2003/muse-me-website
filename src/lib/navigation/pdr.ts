@@ -29,6 +29,10 @@ export class StepDetector {
   private armed = true;
   private lastStep = -Infinity;
   private lastSample: number | null = null;
+  private peak = 0; // highest signal since the last step
+  private trough = Infinity; // lowest signal since it fell below stepReset
+  // For tuning: the previous step's peak and the lowest point before the latest step.
+  stats: { previousPeak: number; trough: number } | null = null;
   constructor(private settings: PdrSettings) {}
 
   // A sample: time in ms and acceleration magnitude in m/s². True when it completes a step.
@@ -38,14 +42,19 @@ export class StepDetector {
     // ~4 Hz low-pass: keeps the walking rhythm (1.5–2.5 steps/s), removes hand jitter.
     const k = 1 - Math.exp(-dt / 40);
     this.filtered += k * (magnitude - this.filtered);
+    this.peak = Math.max(this.peak, this.filtered);
     if (!this.armed) {
       if (this.filtered < this.settings.stepReset) this.armed = true;
       return false;
     }
+    this.trough = Math.min(this.trough, this.filtered);
     if (
       this.filtered > this.settings.stepThreshold &&
       time - this.lastStep >= this.settings.minStepInterval
     ) {
+      this.stats = { previousPeak: this.peak, trough: this.trough };
+      this.peak = this.filtered;
+      this.trough = Infinity;
       this.armed = false;
       this.lastStep = time;
       return true;
@@ -135,9 +144,39 @@ export class DeadReckoning {
     this.reference = reference;
   }
 
-  compass(time: number, degrees: number) {
+  // Back on the start spot without re-defining "forward": they needn't face the far wall again.
+  returnToStart() {
+    this.position = { ...this.room.start };
+    this.path.push({ ...this.room.start });
+    this.lastStepAt = null;
+  }
+
+  // The visitor is known to be at this point (e.g. in front of an artwork): the position jumps
+  // there, so errors from earlier steps don't carry over. The heading reference is kept.
+  arriveAt(point: Vec) {
+    this.position = { ...point };
+    this.path.push({ ...point });
+  }
+
+  compassAccuracy: number | null = null; // degrees, when the phone reports it
+
+  compass(time: number, degrees: number, accuracy: number | null = null) {
     this.headingFilter.push(time, degrees);
     this.reference ??= this.headingFilter.value;
+    this.compassAccuracy = accuracy;
+  }
+
+  // The step signal around the latest step, for tuning the thresholds.
+  get stepStats() {
+    return this.detector.stats;
+  }
+
+  get forwardReference(): number | null {
+    return this.reference;
+  }
+
+  get currentSettings(): PdrSettings {
+    return { ...this.settings };
   }
 
   // An acceleration sample from the sensors. True when it was a step (and the position moved).

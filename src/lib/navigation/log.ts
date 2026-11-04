@@ -57,11 +57,18 @@ export class NavigationLog {
   }
 
   download() {
-    const url = URL.createObjectURL(new Blob([this.csv()], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `navigation-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadFile(`navigation-${stamp()}.csv`, this.csv(), "text/csv");
   }
+}
+
+export const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
+
+// Saves text as a file (on iPhone: opens the share sheet / Files).
+export function downloadFile(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

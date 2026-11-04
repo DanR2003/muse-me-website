@@ -4,7 +4,13 @@
 
 export type Vec = { x: number; y: number };
 export type RoomArtwork = { id: string; name: string; x: number; y: number; audio?: string };
-export type RoomPlan = { width: number; length: number; start: Vec; artworks: RoomArtwork[] };
+export type RoomPlan = {
+  width: number;
+  length: number;
+  start: Vec;
+  viewingDistance: number; // metres from the wall where a visitor stands to look at a work
+  artworks: RoomArtwork[];
+};
 
 // A 3 x 5 m room. The start spot is in the middle of one short end; the side works hang far
 // enough forward to be at least ~40° apart as seen from the start spot.
@@ -12,6 +18,7 @@ export const DEFAULT_ROOM: RoomPlan = {
   width: 3,
   length: 5,
   start: { x: 1.5, y: 0 },
+  viewingDistance: 0.5,
   artworks: [
     { id: "girl-with-a-pearl-earring", name: "Girl with a Pearl Earring", x: 0, y: 1.75 },
     { id: "the-fighting-temeraire", name: "The Fighting Temeraire", x: 1.5, y: 5 },
@@ -28,6 +35,8 @@ export function parseRoom(text: string): RoomPlan {
     throw new Error("width and length must be positive numbers (metres)");
   if (!raw.start || !num(raw.start.x) || !num(raw.start.y))
     throw new Error("start needs x and y in metres");
+  if (raw.viewingDistance !== undefined && (!num(raw.viewingDistance) || raw.viewingDistance < 0))
+    throw new Error("viewingDistance must be a number of metres (0 or more)");
   if (!Array.isArray(raw.artworks) || !raw.artworks.length)
     throw new Error("artworks must be a non-empty list");
   const artworks = raw.artworks.map((a, i) => {
@@ -45,8 +54,21 @@ export function parseRoom(text: string): RoomPlan {
     width: raw.width,
     length: raw.length,
     start: { x: raw.start.x, y: raw.start.y },
+    viewingDistance: raw.viewingDistance ?? DEFAULT_ROOM.viewingDistance,
     artworks,
   };
+}
+
+// Where a visitor stands to look at a work: viewingDistance out from the wall it hangs on (or,
+// for a work standing inside the room, the work itself).
+export function viewingSpot(room: RoomPlan, a: Vec): Vec {
+  const d = room.viewingDistance;
+  const near = 0.05;
+  if (a.x <= near) return { x: a.x + d, y: a.y };
+  if (a.x >= room.width - near) return { x: a.x - d, y: a.y };
+  if (a.y >= room.length - near) return { x: a.x, y: a.y - d };
+  if (a.y <= near) return { x: a.x, y: a.y + d };
+  return { ...a };
 }
 
 // Direction from one point to another, in degrees clockwise from +y (0..360).
