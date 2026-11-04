@@ -97,10 +97,12 @@ function Navigation() {
     if (status !== "granted") return;
     let lastRow = 0;
     return subscribeSensors({
-      onMotion: (time, magnitude) => {
+      onMotion: (time, sample) => {
         const t = tracker.current;
         if (!t) return;
-        if (t.motion(time, magnitude)) onStep(time);
+        const ignored = t.ignoredSteps;
+        if (t.motion(time, sample.vertical, sample.turnRate)) onStep(time);
+        else if (t.ignoredSteps > ignored) record("step_ignored_turning", time);
         else if (time - lastRow >= 200) {
           lastRow = time;
           record("sample", time);
@@ -224,7 +226,14 @@ function Navigation() {
             />
             <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <Readout label="State" value={STATE_TEXT[t.state(now)]} wide />
-              <Readout label="Steps" value={String(t.steps)} />
+              <Readout
+                label="Steps"
+                value={`${t.steps}${t.ignoredSteps ? ` (${t.ignoredSteps} ignored while turning)` : ""}`}
+              />
+              <Readout
+                label="Turning"
+                value={`${Math.round(t.turnRate)}°/s${t.turning ? " · steps paused" : ""}`}
+              />
               <Readout
                 label="Position"
                 value={`x ${t.position.x.toFixed(2)} m · y ${t.position.y.toFixed(2)} m`}
@@ -636,6 +645,8 @@ const SETTING_FIELDS: { key: keyof PdrSettings; label: string; step: number }[] 
   { key: "minStepInterval", label: "Min. time between steps (ms)", step: 50 },
   { key: "headingSmoothing", label: "Direction smoothing (ms)", step: 100 },
   { key: "walkingTimeout", label: "Standing still after (ms)", step: 100 },
+  { key: "maxTurnRate", label: "Turning above (°/s)", step: 10 },
+  { key: "turnHold", label: "Ignore steps after a turn (ms)", step: 50 },
 ];
 
 function SettingsPanel({

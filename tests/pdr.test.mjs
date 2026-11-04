@@ -7,6 +7,7 @@ import {
   StepDetector,
 } from "../src/lib/navigation/pdr.ts";
 import { angleDiff, bearing, DEFAULT_ROOM, parseRoom } from "../src/lib/navigation/room.ts";
+import { MotionReader } from "../src/lib/navigation/sensors.ts";
 
 // Acceleration (without gravity) at 60 Hz: walking is a ~2 Hz bounce, plus hand jitter.
 function signal(seconds, { stepsPerSecond = 2, amplitude = 2.5, jitter = 0.3, start = 0 } = {}) {
@@ -35,6 +36,40 @@ test("steps are counted from the walking bounce, and standing still counts none"
     shake.push(t, a),
   );
   assert.ok(shaken.length <= 3 * (1000 / DEFAULT_SETTINGS.minStepInterval) + 1);
+});
+
+test("bumps while turning the phone are not counted as steps", () => {
+  const t = new DeadReckoning(DEFAULT_ROOM);
+  t.start(0);
+  // Turning on the spot at 150°/s for 1 s, with jolts as large as steps.
+  for (const [ms, a] of signal(1, { start: 0 })) t.motion(ms, a, 150);
+  assert.equal(t.steps, 0);
+  assert.ok(t.ignoredSteps >= 1, "the bumps are counted as ignored");
+  assert.deepEqual(t.position, DEFAULT_ROOM.start);
+  // Right after the turn (within turnHold) bumps are still ignored; then walking counts again.
+  for (const [ms, a] of signal(3, { start: 1000 })) t.motion(ms, a, 20);
+  assert.ok(t.steps >= 4 && t.steps <= 6, `3 s of walking after the turn gave ${t.steps}`);
+});
+
+test("only the up-and-down part of the movement counts: a sideways swing is not a step", () => {
+  const reader = new MotionReader();
+  const g = { x: 0, y: 9.81, z: 0 }; // phone upright: gravity along its y axis
+  const plus = (a, b) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+  const sideways = { x: 3, y: 0, z: 2 };
+  const bounce = { x: 0, y: 2.5, z: 0 };
+  assert.ok(reader.read(0, sideways, plus(g, sideways)).vertical < 1e-9);
+  assert.ok(Math.abs(reader.read(16, bounce, plus(g, bounce)).vertical - 2.5) < 1e-9);
+  // Phones that only report the total: gravity is learned from the average.
+  const totalOnly = new MotionReader();
+  for (let ms = 0; ms < 3000; ms += 16) totalOnly.read(ms, null, g);
+  const swing = totalOnly.read(3016, null, plus(g, sideways));
+  assert.ok(swing.vertical < 0.3, `sideways swing read as ${swing.vertical}`);
+  assert.equal(
+    Math.round(
+      reader.read(32, bounce, plus(g, bounce), { alpha: 120, beta: 0, gamma: 50 }).turnRate,
+    ),
+    130,
+  );
 });
 
 test("the heading filter averages directions across north and settles over time", () => {

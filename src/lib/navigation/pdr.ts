@@ -10,6 +10,8 @@ export type PdrSettings = {
   minStepInterval: number; // ms; faster "steps" are shaking, not walking
   headingSmoothing: number; // ms time constant of the heading filter
   walkingTimeout: number; // ms without a step after which the visitor is standing still
+  maxTurnRate: number; // °/s; while the phone rotates faster, bumps are turning, not steps
+  turnHold: number; // ms after such a turn during which steps are still ignored
 };
 
 export const DEFAULT_SETTINGS: PdrSettings = {
@@ -19,6 +21,8 @@ export const DEFAULT_SETTINGS: PdrSettings = {
   minStepInterval: 300,
   headingSmoothing: 800,
   walkingTimeout: 1000,
+  maxTurnRate: 90,
+  turnHold: 400,
 };
 
 // Steps from the size of the phone's acceleration without gravity. The signal is low-pass
@@ -140,6 +144,7 @@ export class DeadReckoning {
     this.position = { ...this.room.start };
     this.path = [{ ...this.room.start }];
     this.steps = 0;
+    this.ignoredSteps = 0;
     this.lastStepAt = null;
     this.reference = reference;
   }
@@ -179,11 +184,26 @@ export class DeadReckoning {
     return { ...this.settings };
   }
 
-  // An acceleration sample from the sensors. True when it was a step (and the position moved).
-  motion(time: number, magnitude: number): boolean {
-    if (!this.detector.push(time, magnitude)) return false;
+  ignoredSteps = 0; // bumps that looked like steps but came while turning
+  turnRate = 0; // latest rotation speed, °/s
+  private lastTurnAt = -Infinity;
+
+  // A sample from the sensors: the up-and-down acceleration (m/s²) and how fast the phone turns
+  // (°/s). True when it was a step (and the position moved).
+  motion(time: number, vertical: number, turnRate = 0): boolean {
+    this.turnRate = turnRate;
+    if (turnRate > this.settings.maxTurnRate) this.lastTurnAt = time;
+    if (!this.detector.push(time, vertical)) return false;
+    if (time - this.lastTurnAt <= this.settings.turnHold) {
+      this.ignoredSteps++;
+      return false;
+    }
     this.step(time);
     return true;
+  }
+
+  get turning(): boolean {
+    return this.turnRate > this.settings.maxTurnRate;
   }
 
   // One step in the current walking direction (also used by the simulator).

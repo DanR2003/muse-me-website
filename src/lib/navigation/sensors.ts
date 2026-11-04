@@ -23,22 +23,81 @@ export async function requestSensors(): Promise<SensorStatus> {
 }
 
 export type SensorHandlers = {
-  // Size of the acceleration without gravity, m/s².
-  onMotion: (time: number, magnitude: number) => void;
+  onMotion: (time: number, sample: MotionSample) => void;
   // Compass heading, degrees clockwise from magnetic north; accuracy in degrees when known.
   onHeading: (time: number, degrees: number, accuracy: number | null) => void;
 };
 
+type V3 = { x: number; y: number; z: number };
+type Raw = { x: number | null; y: number | null; z: number | null } | null | undefined;
+const v3 = (r: Raw): V3 | null =>
+  r && r.x !== null && r.y !== null && r.z !== null ? { x: r.x, y: r.y, z: r.z } : null;
+
+export type MotionSample = {
+  vertical: number; // size of the up-and-down acceleration (gravity removed), m/s²
+  turnRate: number; // how fast the phone rotates, degrees per second
+};
+
+// Footsteps bounce the phone up and down; turning on the spot swings it sideways. So only the
+// acceleration along gravity is kept. Gravity is the difference between the two acceleration
+// readings, or (if the phone gives only the total) a slow average of the total.
+export class MotionReader {
+  private gravity: V3 | null = null;
+  private last: number | null = null;
+
+  read(
+    time: number,
+    acceleration: Raw,
+    withGravity: Raw,
+    rotation?: { alpha: number | null; beta: number | null; gamma: number | null } | null,
+  ): MotionSample | null {
+    const total = v3(withGravity);
+    if (!total) return null;
+    const linearReported = v3(acceleration);
+    let g: V3;
+    if (linearReported)
+      g = {
+        x: total.x - linearReported.x,
+        y: total.y - linearReported.y,
+        z: total.z - linearReported.z,
+      };
+    else {
+      const k =
+        this.gravity && this.last !== null ? 1 - Math.exp(-Math.max(0, time - this.last) / 500) : 1;
+      const prev = this.gravity ?? total;
+      g = {
+        x: prev.x + k * (total.x - prev.x),
+        y: prev.y + k * (total.y - prev.y),
+        z: prev.z + k * (total.z - prev.z),
+      };
+    }
+    this.gravity = g;
+    this.last = time;
+    const linear = linearReported ?? { x: total.x - g.x, y: total.y - g.y, z: total.z - g.z };
+    const size = Math.hypot(g.x, g.y, g.z);
+    const vertical =
+      size > 1
+        ? Math.abs((linear.x * g.x + linear.y * g.y + linear.z * g.z) / size)
+        : Math.hypot(linear.x, linear.y, linear.z);
+    // rotationRate: alpha around the screen's z axis, beta around x, gamma around y (°/s).
+    const turnRate = rotation
+      ? Math.hypot(rotation.alpha ?? 0, rotation.beta ?? 0, rotation.gamma ?? 0)
+      : 0;
+    return { vertical, turnRate };
+  }
+}
+
 export function subscribeSensors(handlers: SensorHandlers): () => void {
-  // Without gravity removed by the phone, subtract it from the total; less exact, still usable.
+  const reader = new MotionReader();
   const motion = (e: DeviceMotionEvent) => {
-    const a = e.acceleration;
-    const g = e.accelerationIncludingGravity;
-    let magnitude: number | null = null;
-    if (a && a.x !== null && a.y !== null && a.z !== null) magnitude = Math.hypot(a.x, a.y, a.z);
-    else if (g && g.x !== null && g.y !== null && g.z !== null)
-      magnitude = Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81);
-    if (magnitude !== null) handlers.onMotion(performance.now(), magnitude);
+    const time = performance.now();
+    const sample = reader.read(
+      time,
+      e.acceleration,
+      e.accelerationIncludingGravity,
+      e.rotationRate,
+    );
+    if (sample) handlers.onMotion(time, sample);
   };
   // iPhone: webkitCompassHeading is already a compass heading. Others: the absolute orientation's
   // alpha runs counter-clockwise, so the heading is 360 - alpha.
