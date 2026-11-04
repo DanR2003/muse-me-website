@@ -22,6 +22,8 @@ function messages(body: Body): ModelMessage[] {
       ];
     case "describe":
       return [{ role: "user", content: "Tell me about this work." }];
+    case "arrival":
+      return [...(body.history ?? []), { role: "user", content: "(I arrive at this artwork.)" }];
     case "transition":
       return [
         ...(body.history ?? []),
@@ -32,6 +34,18 @@ function messages(body: Body): ModelMessage[] {
         ...(body.history ?? []),
         { role: "user", content: `I'm interrupting with a question: ${body.question}` },
       ];
+  }
+}
+
+// {"sentences": ["…", "…"]} → the sentences as one spoken text; "" if it isn't that shape.
+function unwrapSentences(text: string): string {
+  try {
+    const value = JSON.parse(text) as { sentences?: unknown };
+    return Array.isArray(value.sentences)
+      ? value.sentences.filter((s): s is string => typeof s === "string").join(" ")
+      : "";
+  } catch {
+    return "";
   }
 }
 
@@ -70,45 +84,90 @@ export const Route = createFileRoute("/api/guide")({
           },
           { model: modelId },
         );
-        const result = streamText({
-          model,
-          system: systemPrompt(body),
-          messages: messages(body),
-          abortSignal: request.signal,
-          maxRetries: 0,
-          providerOptions,
-          onChunk: ({ chunk }) => {
-            if (chunk.type !== "text-delta") return;
-            draftText += chunk.text;
-            if (Date.now() - lastDraft >= 120) {
+        const attempt = () =>
+          streamText({
+            model,
+            system: systemPrompt(body),
+            messages: messages(body),
+            abortSignal: request.signal,
+            maxRetries: 0,
+            providerOptions,
+            onChunk: ({ chunk }) => {
+              if (chunk.type !== "text-delta") return;
+              draftText += chunk.text;
+              if (Date.now() - lastDraft >= 120) {
+                monitorServer(
+                  trace,
+                  "classic-guide",
+                  "transcript",
+                  { text: draftText, streaming: true },
+                  { model: modelId },
+                );
+                lastDraft = Date.now();
+              }
+            },
+            onFinish: ({ text, totalUsage, finishReason }) => {
               monitorServer(
                 trace,
                 "classic-guide",
-                "transcript",
-                { text: draftText, streaming: true },
-                { model: modelId },
+                "response",
+                { text, usage: totalUsage, finishReason },
+                { model: modelId, durationMs: Date.now() - started },
               );
-              lastDraft = Date.now();
+            },
+            onError: ({ error }) => {
+              monitorServer(trace, "classic-guide", "error", errorDetails(error), {
+                model: modelId,
+                level: "error",
+                durationMs: Date.now() - started,
+              });
+            },
+          });
+        // GPT-6 Luna sometimes finishes with an empty answer (in tests, a third to half of the
+        // descriptions, whatever the reasoning effort). Nothing has been sent yet then, so ask again.
+        const text = new ReadableStream<string>({
+          async start(controller) {
+            try {
+              for (let tries = 0; tries < 3; tries++) {
+                let wrote = false;
+                // The model sometimes copies the voice guide's narrate_answer format
+                // ({"sentences": [...]}); such an answer is held back and unwrapped.
+                let held: string | null = null;
+                for await (const delta of attempt().textStream) {
+                  if (!delta) continue;
+                  if (held === null && !wrote && delta.trimStart().startsWith("{")) held = "";
+                  if (held !== null) {
+                    held += delta;
+                    continue;
+                  }
+                  wrote = true;
+                  controller.enqueue(delta);
+                }
+                if (held !== null) {
+                  const spoken = unwrapSentences(held);
+                  if (spoken) {
+                    wrote = true;
+                    controller.enqueue(spoken);
+                  }
+                }
+                if (wrote || request.signal.aborted) break;
+                monitorServer(
+                  trace,
+                  "classic-guide",
+                  "empty_retry",
+                  { attempt: tries + 1 },
+                  { model: modelId },
+                );
+              }
+              controller.close();
+            } catch (error) {
+              controller.error(error);
             }
           },
-          onFinish: ({ text, totalUsage, finishReason }) => {
-            monitorServer(
-              trace,
-              "classic-guide",
-              "response",
-              { text, usage: totalUsage, finishReason },
-              { model: modelId, durationMs: Date.now() - started },
-            );
-          },
-          onError: ({ error }) => {
-            monitorServer(trace, "classic-guide", "error", errorDetails(error), {
-              model: modelId,
-              level: "error",
-              durationMs: Date.now() - started,
-            });
-          },
         });
-        const response = result.toTextStreamResponse();
+        const response = new Response(text.pipeThrough(new TextEncoderStream()), {
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
         return provider === "lovable"
           ? withLovableAiGatewayRunIdHeader(response, runIdFetch)
           : response;

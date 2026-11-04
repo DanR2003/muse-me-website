@@ -1,9 +1,15 @@
-export const RESEARCH_PURPOSES = ["fill_gap", "expand", "verify", "new_sources"] as const;
+import type { VisitorProfile } from "./visitor-profile.ts";
+
+// What the live guide may ask the researcher for.
+export const TOOL_PURPOSES = ["fill_gap", "expand", "verify", "new_sources"] as const;
+// interests: the app's own lookup of what in a work relates to the visitor's interests.
+export const RESEARCH_PURPOSES = [...TOOL_PURPOSES, "interests"] as const;
 export type ResearchPurpose = (typeof RESEARCH_PURPOSES)[number];
 export type ResearchOptions = {
   purpose?: ResearchPurpose;
   knownSourceUrls?: string[];
   knownFacts?: string[];
+  profile?: VisitorProfile; // personalizes a question lookup; never part of shared dossiers
 };
 
 export const RESEARCH_POLICY = `Choose based on the visitor's current information need, resolving short follow-ups from the recent conversation. Your scope includes artworks, artists and their wider historical context.
@@ -31,7 +37,7 @@ export const CONTEXT_LOOKUP_TOOL = {
       },
       purpose: {
         type: "string",
-        enum: [...RESEARCH_PURPOSES],
+        enum: [...TOOL_PURPOSES],
         description:
           "fill_gap: missing fact; expand: new information beyond what was already discussed; verify: explicit request to re-check evidence, not an ordinary factual question; new_sources: additional or independent evidence rather than repeating an existing citation.",
       },

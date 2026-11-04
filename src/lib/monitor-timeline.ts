@@ -1,4 +1,5 @@
 import type { MonitorEvent } from "./guide-monitor.ts";
+import { emptyProfile, sanitizeProfile, type VisitorProfile } from "./visitor-profile.ts";
 
 type Obj = Record<string, unknown>;
 const obj = (value: unknown): Obj =>
@@ -338,13 +339,14 @@ export function buildMonitorTimeline(events: MonitorEvent[], visitId: string): M
     }
     if (
       e.actor === "context" &&
-      ["result", "lookup_received", "prefetch_received"].includes(e.kind)
+      ["result", "lookup_received", "prefetch_received", "interests_received"].includes(e.kind)
     ) {
       const r = run(e);
       r.artworkId ||= str(d["artworkId"]);
       if (str(d["outcome"])) r.outcome = str(d["outcome"]);
       if (d["outcome"] === "not_found") {
-        r.cards = [];
+        // Interest research reports "no link to this interest" as cards.
+        r.cards = d["purpose"] === "interests" ? cards(d["cards"]) : [];
         r.status = "complete";
         r.phase = "complete";
         r.finishedAt ||= e.time;
@@ -431,4 +433,35 @@ export function monitorVisits(events: MonitorEvent[]) {
     })
     .filter((v) => v.messages > 0)
     .sort((a, b) => Date.parse(b.last) - Date.parse(a.last));
+}
+
+export type MonitorProfile = VisitorProfile & {
+  // When each topic first appeared, for the panel's "since" labels.
+  firstSeen: Record<string, string>;
+  lastStatement: string;
+  updates: number;
+};
+
+// The visitor profile of one visit, as last updated on the server. A reset starts it again.
+export function monitorProfile(events: MonitorEvent[], visitId: string): MonitorProfile {
+  let profile = emptyProfile();
+  let firstSeen: Record<string, string> = {};
+  let lastStatement = "";
+  let updates = 0;
+  for (const event of events) {
+    if (event.visitId !== visitId || event.actor !== "profile") continue;
+    const data = obj(event.data);
+    if (event.kind === "reset") {
+      profile = sanitizeProfile(data["profile"]);
+      firstSeen = {};
+      updates = 0;
+    } else if (event.kind === "updated") {
+      profile = sanitizeProfile(data["profile"]);
+      lastStatement = str(data["statement"]);
+      updates++;
+      for (const entry of [...profile.interests, ...profile.requests, ...profile.avoid])
+        firstSeen[entry.topic] ??= event.time;
+    }
+  }
+  return { ...profile, firstSeen, lastStatement, updates };
 }

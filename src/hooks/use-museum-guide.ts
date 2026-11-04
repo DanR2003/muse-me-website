@@ -23,9 +23,11 @@ import {
 import { GuideMemory } from "@/lib/guide-memory";
 import { ContextLoop } from "@/lib/context-loop";
 import { contextToolResult } from "@/lib/context-tool";
-import { curatorCards, formatCueCards, formatVisit } from "@/lib/guide-context";
+import { curatorCards, formatCueCards, formatVisit, interestFit } from "@/lib/guide-context";
 import { markPage } from "@/lib/visit-timing";
-import { monitorHeaders, monitorClient } from "@/lib/guide-monitor-browser";
+import { monitorHeaders, monitorClient, startNewVisit } from "@/lib/guide-monitor-browser";
+import { learnVisitorProfile, resetVisitorProfile } from "@/lib/visitor-profile-browser";
+import { interestKey, profileIsEmpty } from "@/lib/visitor-profile";
 import { artworkPosition } from "@/lib/artwork-position";
 import {
   preferredVoiceTransport,
@@ -49,18 +51,33 @@ type Msg = { role: "user" | "assistant"; content: string };
 
 // A reply that is still being written: its text so far, listeners for more, and the final text.
 type Live = { text: string; listeners: Set<(t: string) => void>; done: Promise<string> };
-function live(body: Record<string, unknown>, signal: AbortSignal): Live {
+// The body may still be in preparation (e.g. waiting for interest research).
+function live(
+  body: Record<string, unknown> | Promise<Record<string, unknown>>,
+  signal: AbortSignal,
+): Live {
   const l: Live = { text: "", listeners: new Set(), done: Promise.resolve("") };
-  l.done = streamGuide(
-    body,
-    (t) => {
-      l.text = t;
-      l.listeners.forEach((f) => f(t));
-    },
-    signal,
+  l.done = Promise.resolve(body).then((b) =>
+    streamGuide(
+      b,
+      (t) => {
+        l.text = t;
+        l.listeners.forEach((f) => f(t));
+      },
+      signal,
+    ),
   );
   return l;
 }
+
+// Waits for a promise, but no longer than ms; the visitor is never kept waiting on research.
+function within<T>(promise: Promise<T> | undefined, ms: number): Promise<T | null> {
+  return Promise.race([
+    (promise ?? Promise.resolve(null)).catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
+  ]);
+}
+const INTEREST_WAIT_MS = 20000;
 
 const WHERE = { left: "on your left", center: "straight ahead", right: "on your right" } as const;
 
@@ -115,6 +132,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
   const answerRequest = useRef(0);
   const replyArtwork = useRef<string | null>(null);
   const mounted = useRef(true);
+  const visitRevision = useRef(0);
   const deviceSpeaking = useSyncExternalStore(subscribeSpeaking, isSpeaking, () => false);
 
   // Realtime voice state.
@@ -260,9 +278,66 @@ export function useMuseumGuide(hangings: Hanging[]) {
   const standing = useCallback(() => {
     const a = here.current;
     return a
-      ? systemPrompt({ mode: "ask", artwork: work(a), notes: notes.current })
-      : systemPrompt({ mode: "chat", room, notes: notes.current });
+      ? systemPrompt({
+          mode: "ask",
+          artwork: work(a),
+          notes: notes.current,
+          profile: memory.current.profile,
+          interestFit: interestFit(memory.current.cards, a.id),
+        })
+      : systemPrompt({ mode: "chat", room, notes: notes.current, profile: memory.current.profile });
   }, [room, work]);
+
+  // Sort what the visitor said into their profile, in the background: the reply doesn't wait.
+  // The live voice gets the new profile as soon as it is ready, and every later prompt includes it.
+  const learn = useCallback(
+    (utterance: string) => {
+      const visit = visitRevision.current;
+      void learnVisitorProfile({
+        utterance,
+        artworkId: here.current?.id ?? null,
+        recent: memory.current.messages.slice(-7, -1),
+        profile: memory.current.profile,
+      }).then((result) => {
+        if (!result?.changed || visit !== visitRevision.current || !mounted.current) return;
+        const before = interestKey(memory.current.profile);
+        if (!memory.current.setProfile(result.profile)) return;
+        monitorClient("profile", "applied", {
+          profile: result.profile,
+          relayedTo: rt.current ? "realtime" : "classic",
+        });
+        rt.current?.setInstructions(standing());
+        // New interests: find what each work offers for them, one at a time, starting with the
+        // work in front of the visitor, so it's ready before they get there.
+        if (interestKey(result.profile) === before) return;
+        const order = [...hangings].sort(
+          (a, b) => Number(b.art.id === here.current?.id) - Number(a.art.id === here.current?.id),
+        );
+        void (async () => {
+          for (const h of order) {
+            if (visit !== visitRevision.current || !mounted.current) break;
+            await contextLoop.current?.interests(h.art.id);
+          }
+        })();
+      });
+    },
+    [standing, hangings],
+  );
+
+  // Start pressed: a new visit, also on the same device. Nothing from the previous visit carries
+  // over, and its visitor profile is flushed from the cache.
+  const beginVisit = useCallback(() => {
+    visitRevision.current++;
+    const previous = startNewVisit();
+    memory.current.reset();
+    for (const h of hangings) memory.current.addCards(curatorCards(h.art));
+    notes.current = [];
+    seen.current = [];
+    roomTalk.current = [];
+    threads.current.clear();
+    descriptions.current.clear();
+    void resetVisitorProfile(previous);
+  }, [hangings]);
 
   // Called only from an explicit Realtime button. A successful click also unmutes the mic.
   const connectRealtime = useCallback(() => {
@@ -369,6 +444,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
               content: t,
               artworkId: here.current?.id ?? null,
             });
+            learn(t);
             markPage({ used_mic: true });
             const voice = rt.current;
             const revision = sceneRevision.current;
@@ -578,7 +654,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
       }
     })();
     return rtStart.current;
-  }, [applyMic, hangings, standing, syncContext]);
+  }, [applyMic, hangings, learn, standing, syncContext]);
 
   const disconnectRealtime = useCallback(() => {
     voiceMode.current = false;
@@ -651,13 +727,26 @@ export function useMuseumGuide(hangings: Hanging[]) {
   // The description depends on what the visitor has said, so it's cached per (artwork, notes).
   const description = useCallback(
     (art: Artwork) => {
-      const key = `${art.id}|${notes.current.join("\u0001")}`;
+      const key = `${art.id}|${notes.current.join("\u0001")}|${memory.current.profile.updatedAt}`;
       let d = descriptions.current.get(key);
       if (!d) {
-        d = live(
-          { mode: "describe", artwork: work(art), notes: notes.current },
-          new AbortController().signal,
-        );
+        // With interests in the profile, the description waits for what research found for them.
+        const body = (async () => {
+          if (!profileIsEmpty(memory.current.profile))
+            await within(contextLoop.current?.interests(art.id), INTEREST_WAIT_MS);
+          const cards = memory.current.cards.filter((c) => c.artworkId === art.id);
+          return {
+            mode: "describe",
+            artwork: work(art),
+            notes: notes.current,
+            profile: memory.current.profile,
+            cueCards: [
+              ...cards.filter((c) => !c.interest).slice(-8),
+              ...cards.filter((c) => c.interest),
+            ],
+          };
+        })();
+        d = live(body, new AbortController().signal);
         // A failed attempt (e.g. the AI is busy) isn't cached, so the next visit to this work tries again.
         const forget = () => {
           if (descriptions.current.get(key) === d) descriptions.current.delete(key);
@@ -698,7 +787,12 @@ export function useMuseumGuide(hangings: Hanging[]) {
           if (!v || !voiceMode.current || rt.current !== v || revision !== sceneRevision.current)
             return false;
           v.transitionNarration(
-            systemPrompt({ mode: "transition", artwork: work(art), notes: notes.current }),
+            systemPrompt({
+              mode: "transition",
+              artwork: work(art),
+              notes: notes.current,
+              profile: memory.current.profile,
+            }),
             1,
           );
           return true;
@@ -713,9 +807,11 @@ export function useMuseumGuide(hangings: Hanging[]) {
   const warmUp = useCallback(
     (art: Artwork) => {
       void contextLoop.current?.prefetch(art.id).catch(() => {});
-      if (!voiceMode.current || rt.current || rtStart.current) return; // no unused spoken description
+      void contextLoop.current?.interests(art.id);
+      if (rt.current || rtStart.current) return; // the live voice introduces the work itself
+      // Without voice the description is still written, so it's on screen when they arrive.
       void description(art)
-        .done.then((t) => fetchVoice(t))
+        .done.then((t) => (voiceMode.current ? fetchVoice(t) : undefined))
         .catch(() => {});
     },
     [description],
@@ -744,12 +840,12 @@ export function useMuseumGuide(hangings: Hanging[]) {
         void syncContext().catch(() => {});
         return;
       }
-      if (!voiceMode.current) return;
       comingBack.current = live(
         {
           mode: "return",
           room,
           notes: notes.current,
+          profile: memory.current.profile,
           seen: seen.current,
           justLeft: art.title,
           history: roomTalk.current,
@@ -763,7 +859,6 @@ export function useMuseumGuide(hangings: Hanging[]) {
 
   // They're back in the middle of the room: say the prepared line.
   const speakReturn = useCallback(async () => {
-    if (!voiceMode.current) return;
     const revision = sceneRevision.current;
     const v = rt.current ?? (rtStart.current ? await rtStart.current : null);
     if (revision !== sceneRevision.current || here.current !== null) return;
@@ -783,6 +878,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
             mode: "return",
             room,
             notes: notes.current,
+            profile: memory.current.profile,
             seen: seen.current,
             justLeft: left.title,
           }),
@@ -827,10 +923,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
       memory.current.visit(art.id);
       memory.current.addCards(curatorCards(art));
       void contextLoop.current?.prefetch(art.id).catch(() => {});
-      if (!voiceMode.current) {
-        setCaption(fallbackDescription(art));
-        return;
-      }
+      // Without voice the same AI description is written, only shown instead of spoken (sayLive).
       const v = rt.current ?? (rtStart.current ? await rtStart.current : null);
       if (revision !== sceneRevision.current || here.current?.id !== art.id) return;
       if (v) {
@@ -842,18 +935,53 @@ export function useMuseumGuide(hangings: Hanging[]) {
         }
         if (revision !== sceneRevision.current || here.current?.id !== art.id) return;
         const scheduled = navigationSpeech.current;
+        let bridged = false;
         if (scheduled?.artworkId === art.id) {
           // A question during the walk supersedes the planned introduction. Arrival
           // must not restart it over the answer, even if its generation was cancelled.
-          if (scheduled.revision !== revision || (await scheduled.job)) return;
+          if (scheduled.revision !== revision) return;
+          bridged = await scheduled.job;
         }
         if (!voiceMode.current || revision !== sceneRevision.current) return;
-        v.transitionNarration(
-          systemPrompt({ mode: "transition", artwork: work(art), notes: notes.current }),
-          1,
-        );
-        navigationSpeech.current = { artworkId: art.id, revision, job: Promise.resolve(true) };
+        if (!bridged) {
+          v.transitionNarration(
+            systemPrompt({
+              mode: "transition",
+              artwork: work(art),
+              notes: notes.current,
+              profile: memory.current.profile,
+            }),
+            1,
+          );
+          navigationSpeech.current = { artworkId: art.id, revision, job: Promise.resolve(true) };
+        }
         listen(true);
+        // With a profile, the bridge is followed by what this work offers for it, and an offer
+        // to go deeper. A question from the visitor in the meantime takes precedence.
+        if (profileIsEmpty(memory.current.profile)) return;
+        await within(contextLoop.current?.interests(art.id), INTEREST_WAIT_MS);
+        const stillHere = () =>
+          rt.current === v &&
+          voiceMode.current &&
+          revision === sceneRevision.current &&
+          here.current?.id === art.id;
+        if (!stillHere()) return;
+        try {
+          await syncContext();
+        } catch {
+          return;
+        }
+        if (!stillHere()) return;
+        v.arrivalNarration(
+          systemPrompt({
+            mode: "arrival",
+            artwork: work(art),
+            notes: notes.current,
+            profile: memory.current.profile,
+            interestFit: interestFit(memory.current.cards, art.id),
+          }),
+          3,
+        );
         return;
       }
       await waitForSpeechEnd();
@@ -877,6 +1005,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
       contextLoop.current?.beginTurn();
       notes.current.push(q);
       memory.current.addMessage({ role: "user", content: q, artworkId: art?.id ?? null });
+      learn(q);
       const v = rt.current;
       if (!v) monitorClient("conversation", "user", { text: q, artworkId: art?.id ?? null });
       if (v) {
@@ -912,6 +1041,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
                 mode: "ask",
                 artwork: work(art),
                 notes: notes.current,
+                profile: memory.current.profile,
                 history,
                 question: q,
                 cueCards: memory.current.cards.filter((c) => c.artworkId === art.id),
@@ -940,6 +1070,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
                 mode: "chat",
                 room,
                 notes: notes.current,
+                profile: memory.current.profile,
                 history,
                 question: q,
                 cueCards: memory.current.cards.filter((c) => c.origin === "research").slice(-6),
@@ -958,7 +1089,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
           memory.current.addMessage({ role: "assistant", content: reply, artworkId: null });
       }
     },
-    [sayLive, room, stop, standing, syncContext, listen, work],
+    [sayLive, room, stop, standing, syncContext, listen, work, learn],
   );
 
   return {
@@ -969,6 +1100,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
     researchError,
     speaking,
     stop,
+    beginVisit,
     approach,
     playWelcome,
     warmUp,

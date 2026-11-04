@@ -48,6 +48,7 @@ function Index() {
   }, [started]);
 
   const start = (withRealtime = false) => {
+    guide.beginVisit(); // a new visit: the previous visitor profile is flushed
     if (withRealtime) unlockAudio(); // only an explicit voice choice unlocks audio
     if (withRealtime) void guide.connectRealtime();
     else guide.playWelcome();

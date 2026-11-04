@@ -9,6 +9,9 @@ export type CueCard = {
   followUp: string;
   sources: { title: string; url: string }[];
   origin: "curator" | "research";
+  // Set on interest research: the visitor interest this card serves. A card with no sources is
+  // the researcher's finding that the work has no supported link to that interest.
+  interest?: string;
 };
 
 export type VisitMessage = {
@@ -51,6 +54,15 @@ export function curatorCards(art: { id: string; title: string; description: stri
     }));
 }
 
+// What interest research found for one work: the interests it fits, or that it fits none of them
+// (null: not researched yet).
+export type InterestFit = { fits: string[] } | null;
+export function interestFit(cards: CueCard[], artworkId: string): InterestFit {
+  const mine = cards.filter((c) => c.artworkId === artworkId && c.interest);
+  if (!mine.length) return null;
+  return { fits: [...new Set(mine.filter((c) => c.sources.length).map((c) => c.interest!))] };
+}
+
 export function mergeCards(existing: CueCard[], fresh: CueCard[]): CueCard[] {
   const byId = new Map(existing.map((c) => [c.id, c]));
   for (const card of fresh) byId.set(card.id, card);
@@ -58,11 +70,12 @@ export function mergeCards(existing: CueCard[], fresh: CueCard[]): CueCard[] {
 }
 
 export function formatCueCards(cards: CueCard[], artworkId: string): string {
+  const mine = cards.filter((c) => c.artworkId === artworkId);
+  // Cards for the visitor's interests are always kept; the newest other cards fill the rest.
+  const interest = mine.filter((c) => c.interest).slice(-4);
+  const other = mine.filter((c) => !c.interest).slice(-(8 - interest.length));
   return JSON.stringify(
-    cards
-      .filter((c) => c.artworkId === artworkId)
-      .slice(-8)
-      .map((c) => ({
+    [...other, ...interest].map((c) => ({
         id: c.id,
         topic: c.topic,
         facts: c.facts,
@@ -70,6 +83,7 @@ export function formatCueCards(cards: CueCard[], artworkId: string): string {
         possibleNextQuestion: c.followUp,
         sources: c.sources,
         origin: c.origin,
+        ...(c.interest ? { forVisitorInterest: c.interest } : {}),
       })),
   );
 }

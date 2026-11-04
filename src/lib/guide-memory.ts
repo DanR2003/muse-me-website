@@ -1,13 +1,30 @@
 import type { CueCard, VisitMessage } from "./guide-context";
 import { mergeCards } from "./guide-context.ts";
+import { emptyProfile, sanitizeProfile, type VisitorProfile } from "./visitor-profile.ts";
 
 const STORAGE_KEY = "musi:visit:v1";
-type SavedVisit = { version: 1; messages: VisitMessage[]; seen: string[]; cards: CueCard[] };
+type SavedVisit = {
+  version: 1;
+  messages: VisitMessage[];
+  seen: string[];
+  cards: CueCard[];
+  profile?: VisitorProfile;
+};
 
 export class GuideMemory {
   messages: VisitMessage[] = [];
   seen: string[] = [];
   cards: CueCard[] = [];
+  profile: VisitorProfile = emptyProfile();
+
+  // A new visit forgets everything from the previous one, including the visitor profile.
+  reset() {
+    this.messages = [];
+    this.seen = [];
+    this.cards = [];
+    this.profile = emptyProfile();
+    this.save();
+  }
 
   restore() {
     try {
@@ -39,6 +56,7 @@ export class GuideMemory {
             Array.isArray(c.sources),
         )
         .slice(-48);
+      this.profile = sanitizeProfile(data.profile);
     } catch {
       /* Private browsing / corrupt storage: keep the visit in memory. */
     }
@@ -48,7 +66,13 @@ export class GuideMemory {
     try {
       sessionStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ version: 1, messages: this.messages, seen: this.seen, cards: this.cards }),
+        JSON.stringify({
+          version: 1,
+          messages: this.messages,
+          seen: this.seen,
+          cards: this.cards,
+          profile: this.profile,
+        }),
       );
     } catch {
       /* Storage is optional. */
@@ -69,8 +93,26 @@ export class GuideMemory {
     this.save();
   }
 
+  // Only a newer profile replaces the current one (answers can arrive out of order).
+  setProfile(profile: VisitorProfile) {
+    if (this.profile.updatedAt && profile.updatedAt && profile.updatedAt < this.profile.updatedAt)
+      return false;
+    this.profile = profile;
+    this.save();
+    return true;
+  }
+
   addCards(cards: CueCard[]) {
     this.cards = mergeCards(this.cards, cards);
+    this.save();
+  }
+
+  // Interest research for a work replaces the earlier one: the interests may have changed.
+  setInterestCards(artworkId: string, cards: CueCard[]) {
+    this.cards = mergeCards(
+      this.cards.filter((c) => !(c.artworkId === artworkId && c.interest)),
+      cards,
+    );
     this.save();
   }
 

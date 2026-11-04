@@ -4,6 +4,7 @@ import { artworks, archivedArtworks } from "@/lib/artworks";
 import { prepareContext } from "@/lib/context-research.server";
 import { RESEARCH_PURPOSES } from "@/lib/research-policy";
 import { requestTrace, monitorServer } from "@/lib/guide-monitor.server";
+import { sanitizeProfile } from "@/lib/visitor-profile";
 
 const bodySchema = z.object({
   artworkId: z.string().min(1).max(80),
@@ -11,6 +12,7 @@ const bodySchema = z.object({
   purpose: z.enum(RESEARCH_PURPOSES).default("fill_gap"),
   knownSourceUrls: z.array(z.string().url().max(2000)).max(24).default([]),
   knownFacts: z.array(z.string().max(500)).max(24).default([]),
+  profile: z.unknown().optional(),
   history: z
     .array(
       z.object({
@@ -37,13 +39,11 @@ export const Route = createFileRoute("/api/context")({
         if (!art) return new Response("Unknown artwork", { status: 404 });
         const trace = requestTrace(request);
         monitorServer(trace, "context", body.data.question ? "lookup" : "prefetch", body.data);
-        const result = await prepareContext(
-          art,
-          body.data.question,
-          body.data.history,
-          trace,
-          body.data,
-        );
+        const { profile, ...options } = body.data;
+        const result = await prepareContext(art, body.data.question, body.data.history, trace, {
+          ...options,
+          ...(profile === undefined ? {} : { profile: sanitizeProfile(profile) }),
+        });
         monitorServer(trace, "context", "result", result);
         return Response.json(result, { headers: { "Cache-Control": "no-store" } });
       },

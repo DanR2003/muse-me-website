@@ -5,7 +5,7 @@
 import { RealtimePcm, RealtimeSocketChannel, unlockPcmAudio } from "./realtime-pcm.ts";
 import { monitorClient } from "./guide-monitor-browser.ts";
 import { awaitContextLookup, contextContinuation } from "./context-tool.ts";
-import { RESEARCH_PURPOSES, type ResearchPurpose } from "./research-policy.ts";
+import { TOOL_PURPOSES, type ResearchPurpose } from "./research-policy.ts";
 import { NARRATE_ANSWER_TOOL, navigationNarrationTool, parseNarration } from "./narration.ts";
 import {
   resolveResearchPlan,
@@ -141,7 +141,10 @@ export class RealtimeVoice {
     index: number;
     sentences?: string[];
     prepareLimit?: number;
+    arrival?: boolean; // the introduction after the bridge, not a movement bridge itself
   } | null = null;
+  // An arrival introduction waiting for the current narration to finish playing.
+  private queuedArrival: { instructions: string; limit: number } | null = null;
   private speechRevision = 0;
   private narrationItems = new Set<string>();
   private droppingResponse = false;
@@ -829,6 +832,19 @@ export class RealtimeVoice {
   }
 
   private advanceNarration() {
+    if (
+      !this.narration &&
+      this.queuedArrival &&
+      !this.closed &&
+      !this.activeResponse &&
+      !this.requestedResponse &&
+      !this.nextResponse
+    ) {
+      const arrival = this.queuedArrival;
+      this.queuedArrival = null;
+      this.arrivalNarration(arrival.instructions, arrival.limit);
+      return;
+    }
     const plan = this.narration;
     if (
       !plan ||
@@ -844,11 +860,12 @@ export class RealtimeVoice {
     if (this.pcm ? this.pcm.itemCount >= 2 : this.playing) return;
     if (!plan.remaining) {
       this.narration = null;
+      if (this.queuedArrival) this.advanceNarration();
       return;
     }
     const prepareLimit = plan.remaining;
     let topicInstruction = "";
-    if (!plan.sentences && this.sceneArtwork) {
+    if (!plan.sentences && !plan.arrival && this.sceneArtwork) {
       try {
         const { artwork } = JSON.parse(this.contexts.get("scene")?.text ?? "{}");
         const title = String(artwork?.title ?? "");
@@ -863,8 +880,8 @@ export class RealtimeVoice {
           (surname && previous.includes(surname.toLowerCase()));
         if (title)
           topicInstruction = sameTopic
-            ? "The selected work was just identified. Do not name it again; add only the new visual detail."
-            : `The spoken topic has changed to the selected work. In THIS bridge you MUST briefly name ${JSON.stringify(title)} or its artist ${JSON.stringify(artwork.artist)}, then connect to a visual detail. This required name is not a repeated introduction.`;
+            ? "The selected work was just identified. Do not name it again; add only the new detail."
+            : `The spoken topic has changed to the selected work. In THIS bridge you MUST briefly name ${JSON.stringify(title)} or its artist ${JSON.stringify(artwork.artist)}, then connect to the detail the instructions above call for. This required name is not a repeated introduction.`;
       } catch {
         /* Opaque scene references still use the supplied navigation instructions. */
       }
@@ -880,7 +897,9 @@ export class RealtimeVoice {
         output_modalities: plan.sentences ? ["audio"] : ["text"],
         instructions: plan.sentences
           ? `You are Musi, a warm English museum guide reading one continuous prepared answer. Playback sentence ${plan.index} of ${plan.sentences.length}. Read ONLY the following sentence verbatim, with the same flowing tone as the previous sentence. Do not answer the original question again, introduce, summarize, add a preamble or add any other words. Text to speak: ${JSON.stringify(plan.sentences[plan.index - 1])}`
-          : `${plan.instructions}\nPrepare text only using narrate_answer. This is a location change, NOT a request to answer the previous question again. Return ${prepareLimit} short sentence(s), at most 28 words each. Acknowledge the move and add a NEW visual detail. Never recap the old answer or repeat its follow-up offer. Use artworkId ${JSON.stringify(this.sceneArtwork)}. Reference scene: ${this.contexts.get("scene")?.text ?? "gallery room"}. Recent speech, including audio still playing (do NOT rephrase or repeat it): ${JSON.stringify(this.recentSpeech)}. ${topicInstruction} The application will read the prepared text separately; do not produce a spoken answer here.`,
+          : plan.arrival
+            ? `${plan.instructions}\nPrepare text only using narrate_answer. Return exactly ${prepareLimit} sentences as the instructions above describe. This is NOT a request to answer an earlier question again. Use artworkId ${JSON.stringify(this.sceneArtwork)}. Reference scene: ${this.contexts.get("scene")?.text ?? "gallery room"}. Recent speech, including audio still playing (do NOT rephrase or repeat it): ${JSON.stringify(this.recentSpeech)}. The application will read the prepared text separately; do not produce a spoken answer here.`
+            : `${plan.instructions}\nPrepare text only using narrate_answer. This is a location change, NOT a request to answer the previous question again. Return ${prepareLimit} short sentence(s), at most 28 words each. Start directly with a NEW real detail as the instructions above describe; never open with a movement phrase such as "As you approach", "As you move closer" or "As you turn back". Never recap the old answer or repeat its follow-up offer. Use artworkId ${JSON.stringify(this.sceneArtwork)}. Reference scene: ${this.contexts.get("scene")?.text ?? "gallery room"}. Recent speech, including audio still playing (do NOT rephrase or repeat it): ${JSON.stringify(this.recentSpeech)}. ${topicInstruction} The application will read the prepared text separately; do not produce a spoken answer here.`,
         // Navigation only adds a detail from existing context. New research belongs
         // to an actual visitor question, not an unsolicited introduction.
         ...(plan.sentences
@@ -892,6 +911,25 @@ export class RealtimeVoice {
       },
     };
     this.flushResponse();
+  }
+
+  // The introduction once the visitor has arrived. Unlike a bridge it waits for the bridge's
+  // audio to finish instead of cutting it.
+  arrivalNarration(instructions: string, sentences = 3) {
+    const limit = Math.max(1, Math.min(4, sentences));
+    if (this.narration || this.activeResponse || this.requestedResponse || this.nextResponse) {
+      this.queuedArrival = { instructions, limit };
+      return;
+    }
+    this.clearPendingResponse();
+    this.narration = { instructions, remaining: limit, index: 0, prepareLimit: limit, arrival: true };
+    monitorClient(
+      "realtime",
+      "arrival_narration",
+      { artworkId: this.sceneArtwork, sentences: limit },
+      { traceId: this.traceId, model: this.model },
+    );
+    this.advanceNarration();
   }
 
   transitionNarration(instructions: string, sentences = 1) {
@@ -976,7 +1014,7 @@ export class RealtimeVoice {
                 (data.question as string).slice(0, 1200),
                 callId,
                 signal,
-                RESEARCH_PURPOSES.includes(data.purpose as ResearchPurpose)
+                (TOOL_PURPOSES as readonly string[]).includes(data.purpose as string)
                   ? (data.purpose as ResearchPurpose)
                   : "fill_gap",
               ) ?? null,
@@ -1198,6 +1236,7 @@ export class RealtimeVoice {
     this.forget([...this.narrationItems]);
     this.narrationItems.clear();
     this.narration = null;
+    this.queuedArrival = null;
     this.nextResponse = null;
     this.waitForSpeech = false;
   }

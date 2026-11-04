@@ -19,6 +19,18 @@ export function monitorHeaders(traceId: string = crypto.randomUUID()): Record<st
   return { "X-Guide-Visit-Id": visitId, "X-Guide-Trace-Id": traceId };
 }
 
+// Every press of Start is a new visit, also on the same device. Returns the id it replaces.
+export function startNewVisit(): string {
+  const previous = typeof window === "undefined" ? "" : monitorHeaders()["X-Guide-Visit-Id"]!;
+  visitId = crypto.randomUUID();
+  try {
+    sessionStorage.setItem("musi:monitor-visit", visitId);
+  } catch {
+    /* The id stays in memory. */
+  }
+  return previous;
+}
+
 export function monitorClient(
   actor: string,
   kind: string,

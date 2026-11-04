@@ -14,6 +14,7 @@ import { Route as MonitorRouteImport } from './routes/monitor'
 import { Route as ApiContextRouteImport } from './routes/api/context'
 import { Route as ApiGuideRouteImport } from './routes/api/guide'
 import { Route as ApiMonitorRouteImport } from './routes/api/monitor'
+import { Route as ApiProfileRouteImport } from './routes/api/profile'
 import { Route as ApiProviderRouteImport } from './routes/api/provider'
 import { Route as ApiRealtimeSessionRouteImport } from './routes/api/realtime-session'
 import { Route as ApiTranscribeRouteImport } from './routes/api/transcribe'
@@ -44,6 +45,11 @@ const ApiMonitorRoute = ApiMonitorRouteImport.update({
   path: '/api/monitor',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiProfileRoute = ApiProfileRouteImport.update({
+  id: '/api/profile',
+  path: '/api/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiProviderRoute = ApiProviderRouteImport.update({
   id: '/api/provider',
   path: '/api/provider',
@@ -71,6 +77,7 @@ export interface FileRoutesByFullPath {
   '/api/context': typeof ApiContextRoute
   '/api/guide': typeof ApiGuideRoute
   '/api/monitor': typeof ApiMonitorRoute
+  '/api/profile': typeof ApiProfileRoute
   '/api/provider': typeof ApiProviderRoute
   '/api/realtime-session': typeof ApiRealtimeSessionRoute
   '/api/transcribe': typeof ApiTranscribeRoute
@@ -82,6 +89,7 @@ export interface FileRoutesByTo {
   '/api/context': typeof ApiContextRoute
   '/api/guide': typeof ApiGuideRoute
   '/api/monitor': typeof ApiMonitorRoute
+  '/api/profile': typeof ApiProfileRoute
   '/api/provider': typeof ApiProviderRoute
   '/api/realtime-session': typeof ApiRealtimeSessionRoute
   '/api/transcribe': typeof ApiTranscribeRoute
@@ -94,6 +102,7 @@ export interface FileRoutesById {
   '/api/context': typeof ApiContextRoute
   '/api/guide': typeof ApiGuideRoute
   '/api/monitor': typeof ApiMonitorRoute
+  '/api/profile': typeof ApiProfileRoute
   '/api/provider': typeof ApiProviderRoute
   '/api/realtime-session': typeof ApiRealtimeSessionRoute
   '/api/transcribe': typeof ApiTranscribeRoute
@@ -107,6 +116,7 @@ export interface FileRouteTypes {
     | '/api/context'
     | '/api/guide'
     | '/api/monitor'
+    | '/api/profile'
     | '/api/provider'
     | '/api/realtime-session'
     | '/api/transcribe'
@@ -118,6 +128,7 @@ export interface FileRouteTypes {
     | '/api/context'
     | '/api/guide'
     | '/api/monitor'
+    | '/api/profile'
     | '/api/provider'
     | '/api/realtime-session'
     | '/api/transcribe'
@@ -129,6 +140,7 @@ export interface FileRouteTypes {
     | '/api/context'
     | '/api/guide'
     | '/api/monitor'
+    | '/api/profile'
     | '/api/provider'
     | '/api/realtime-session'
     | '/api/transcribe'
@@ -141,6 +153,7 @@ export interface RootRouteChildren {
   ApiContextRoute: typeof ApiContextRoute
   ApiGuideRoute: typeof ApiGuideRoute
   ApiMonitorRoute: typeof ApiMonitorRoute
+  ApiProfileRoute: typeof ApiProfileRoute
   ApiProviderRoute: typeof ApiProviderRoute
   ApiRealtimeSessionRoute: typeof ApiRealtimeSessionRoute
   ApiTranscribeRoute: typeof ApiTranscribeRoute
@@ -184,6 +197,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMonitorRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/profile': {
+      id: '/api/profile'
+      path: '/api/profile'
+      fullPath: '/api/profile'
+      preLoaderRoute: typeof ApiProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/provider': {
       id: '/api/provider'
       path: '/api/provider'
@@ -221,6 +241,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiContextRoute: ApiContextRoute,
   ApiGuideRoute: ApiGuideRoute,
   ApiMonitorRoute: ApiMonitorRoute,
+  ApiProfileRoute: ApiProfileRoute,
   ApiProviderRoute: ApiProviderRoute,
   ApiRealtimeSessionRoute: ApiRealtimeSessionRoute,
   ApiTranscribeRoute: ApiTranscribeRoute,

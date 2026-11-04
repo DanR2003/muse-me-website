@@ -10,11 +10,14 @@ import {
   MessageCircle,
   Search,
   Sparkles,
+  UserRound,
 } from "lucide-react";
 import type { MonitorEvent } from "@/lib/guide-monitor";
 import {
   buildMonitorTimeline,
+  monitorProfile,
   monitorVisits,
+  type MonitorProfile,
   type ChatMessage,
   type ResearchRun,
   type TimelineCard,
@@ -78,6 +81,7 @@ function Monitor() {
     () => buildMonitorTimeline(events, selectedVisit),
     [events, selectedVisit],
   );
+  const profile = useMemo(() => monitorProfile(events, selectedVisit), [events, selectedVisit]);
   const signature =
     timeline.messages.map((m) => `${m.id}:${m.text.length}`).join("|") +
     timeline.research
@@ -137,6 +141,7 @@ function Monitor() {
           </button>
         </div>
       </header>
+      <VisitorProfilePanel profile={profile} />
       {error && (
         <p role="alert" className="shrink-0 bg-amber-50 px-5 py-2 text-xs text-amber-800">
           {error}
@@ -254,6 +259,53 @@ function Monitor() {
         delivered to the guide. Local view; audio is not recorded.
       </footer>
     </main>
+  );
+}
+
+// What this visitor has shown they care about: the profile every AI receives.
+function VisitorProfilePanel({ profile }: { profile: MonitorProfile }) {
+  const groups = [
+    { label: "Interested in", entries: profile.interests, tone: "bg-[#e3ecdb] text-[#3f5c37]" },
+    { label: "Standing requests", entries: profile.requests, tone: "bg-[#e6e9f2] text-[#3f4c6b]" },
+    { label: "Less interested in", entries: profile.avoid, tone: "bg-[#f1e9e1] text-[#7a5a3f]" },
+  ].filter((g) => g.entries.length);
+  return (
+    <section
+      aria-label="Visitor profile"
+      data-testid="visitor-profile"
+      className="shrink-0 border-b border-[#dddfd6] bg-[#f7f8f3] px-5 py-3 sm:px-8"
+    >
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-start gap-x-6 gap-y-2">
+        <h2 className="flex shrink-0 items-center gap-2 pt-1 text-xs font-semibold uppercase tracking-widest text-[#53624e]">
+          <UserRound size={15} /> Visitor profile
+        </h2>
+        {!groups.length ? (
+          <p className="pt-1 text-xs text-[#8d9585]">
+            Nothing yet. Interests appear here as soon as the visitor mentions them.
+          </p>
+        ) : (
+          groups.map((group) => (
+            <div key={group.label} className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-[#7a8175]">{group.label}:</span>
+              {group.entries.map((entry) => (
+                <span
+                  key={entry.topic}
+                  title={`"${entry.evidence}"${profile.firstSeen[entry.topic] ? ` · since ${time(profile.firstSeen[entry.topic]!)}` : ""}`}
+                  className={`rounded-full px-2.5 py-1 text-[11px] ${group.tone}`}
+                >
+                  {entry.topic}
+                </span>
+              ))}
+            </div>
+          ))
+        )}
+        {profile.updatedAt && (
+          <span className="ml-auto pt-1 text-[10px] text-[#909a83]">
+            Updated {time(profile.updatedAt)} · relayed to the guide and researcher
+          </span>
+        )}
+      </div>
+    </section>
   );
 }
 

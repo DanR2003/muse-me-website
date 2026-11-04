@@ -38,11 +38,12 @@ export function guideModel(id: ProviderId, fetch?: typeof globalThis.fetch): {
 } {
   if (id === "openai") {
     const provider = createOpenAI({ apiKey: openaiKey()!, ...(fetch ? { fetch } : {}) });
-    // No reasoning: these are short spoken texts, and thinking tokens would only add cost and delay.
+    // As little reasoning as the model allows: these are short spoken texts. GPT-6 Luna has no
+    // "none" (it is dropped with a warning, and the default effort then often ends without any text).
     // Standard processing tier only, never the pricier "fast"/"priority" tiers.
     return {
       model: provider.responses(OPENAI_MODEL),
-      providerOptions: { openai: { store: false, reasoningEffort: "none", serviceTier: "default" } },
+      providerOptions: { openai: { store: false, reasoningEffort: "low", serviceTier: "default" } },
     };
   }
   if (id === "lovable") {
