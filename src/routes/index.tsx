@@ -1,17 +1,32 @@
 // @refresh reset — remount on hot reload so changed hook lists never reuse stale hook state.
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { enterPage } from "@/lib/visit-timing";
 import { chooseProvider } from "@/lib/ai-provider";
 import { hangRoom, type Hanging, type Wall } from "@/lib/museum";
 import { unlockAudio } from "@/lib/voice";
 import { useMuseumGuide, type MuseumGuide } from "@/hooks/use-museum-guide";
-import { ChatBar } from "@/components/museum/ChatBar";
 import { RealtimeControls } from "@/components/museum/RealtimeControls";
+import { ChatBar } from "@/components/museum/ChatBar";
 import { ZoomableImage } from "@/components/museum/ZoomableImage";
 
-// three.js is large, so the 3D room only loads once the visitor presses Start.
+import { OnboardingQuiz } from "@/components/onboarding/OnboardingQuiz";
+import { AiProfileImport } from "@/components/onboarding/AiProfileImport";
+import { EarbudsScreen } from "@/components/museum/EarbudsScreen";
+import { RoomEntryView } from "@/components/museum/RoomEntryView";
+import { ArtworkDetailView } from "@/components/museum/ArtworkDetailView";
+import { RoomSummaryView } from "@/components/museum/RoomSummaryView";
+
+import {
+  savePreferences,
+  loadPreferences,
+  preferenceSummary,
+  type QuizAnswer,
+  type VisitorPreferences,
+} from "@/lib/visitor-preferences";
+import { getArtworkPick } from "@/lib/room-picks";
+
+// 3D room lazy-loaded for 3D view mode
 const MuseumScene = lazy(() => import("@/components/museum/MuseumScene"));
 type Destination = Wall | "start";
 
@@ -21,7 +36,7 @@ export const Route = createFileRoute("/")({
       { title: "Whisper — Personal Museum Audio Guide" },
       {
         name: "description",
-        content: "Walk into a small gallery and let an AI guide talk you through the art.",
+        content: "Walk through the gallery with an AI guide that speaks to you the way you like.",
       },
       { property: "og:title", content: "Whisper — Personal Museum Audio Guide" },
       { property: "og:description", content: "An immersive, conversational museum audio guide." },
@@ -32,92 +47,387 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
+type AppStage =
+  | "quiz"          // Step 1: Preference quiz ("Say how you want to be talked to")
+  | "ai-profile"    // Step 2: External AI profile import ("Or let the AI you already use answer for you")
+  | "room"          // Step 4: Room entry with 3 curated picks ("Walk in. It starts, and it picks.")
+  | "earbuds"       // Step 3: Minimal dark pocket screen ("Earbuds in. Screen dark.")
+  | "artwork"       // Step 5: Conversational artwork view ("Then it is just the talking")
+  | "artwork-image" // Full zoomable image inspect view
+  | "summary"       // Step 6: Next room transition ("Next room. Enjoy it.")
+  | "3d-gallery";   // Full 3D virtual museum canvas
+
 function Index() {
-  const [started, setStarted] = useState(false);
-  const [hangings] = useState(hangRoom);
+  const [hangings, setHangings] = useState(hangRoom);
   const guide = useMuseumGuide(hangings);
 
-  // While the visitor reads the landing page: pick the AI backend (fixed for the visit) and
-  // prepare the guide's welcome, so it can play the moment they enter.
+  // Stored preferences state
+  const [savedQuizAnswers, setSavedQuizAnswers] = useState<QuizAnswer[]>([]);
+  const [stage, setStage] = useState<AppStage>(() => {
+    // If preferences were already saved in this session, start at room
+    const existing = loadPreferences();
+    return existing && existing.quizAnswers.length > 0 ? "room" : "quiz";
+  });
+
+  const [activeHanging, setActiveHanging] = useState<Hanging | null>(null);
+  const [heardHangings, setHeardHangings] = useState<Hanging[]>([]);
+  const [paused, setPaused] = useState(false);
+  const [roomNumber, setRoomNumber] = useState(3);
+  const [roomName, setRoomName] = useState("GOLDEN AGE");
+
+  // Pre-warm AI backend & audio cache
   useEffect(() => {
     void chooseProvider();
-    void fetch("/welcome.mp3").catch(() => {}); // warm the cache so the welcome starts instantly
+    void fetch("/welcome.mp3").catch(() => {});
   }, []);
-  useEffect(() => {
-    if (!started) enterPage("landing");
-  }, [started]);
 
-  const start = (withRealtime = false) => {
-    if (withRealtime) unlockAudio(); // only an explicit voice choice unlocks audio
-    if (withRealtime) void guide.connectRealtime();
-    else guide.playWelcome();
-    setStarted(true);
+  useEffect(() => {
+    enterPage(stage);
+  }, [stage]);
+
+  // Construct picked descriptions from curated hooks
+  const pickedDescriptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const h of hangings) {
+      const pick = getArtworkPick(h.art.id);
+      map.set(h.art.id, `${pick.label} — ${pick.hook}`);
+    }
+    return map;
+  }, [hangings]);
+
+  // ── Step 1: Quiz completion ──
+  const handleQuizComplete = (answers: QuizAnswer[]) => {
+    setSavedQuizAnswers(answers);
+    const prefs: VisitorPreferences = {
+      quizAnswers: answers,
+      aiProfile: null,
+    };
+    savePreferences(prefs);
+    const summary = preferenceSummary(prefs);
+    guide.applyPreferences(summary);
+    setStage("ai-profile");
   };
 
-  return started ? (
-    <Museum hangings={hangings} guide={guide} />
-  ) : (
-    <Landing onStart={() => start()} onStartRealtime={() => start(true)} />
-  );
-}
+  // ── Step 2: AI Profile completion or skip ──
+  const finishOnboarding = (profileText: string | null) => {
+    const prefs: VisitorPreferences = {
+      quizAnswers: savedQuizAnswers.length > 0 ? savedQuizAnswers : loadPreferences()?.quizAnswers ?? [],
+      aiProfile: profileText,
+    };
+    savePreferences(prefs);
+    const summary = preferenceSummary(prefs);
+    guide.applyPreferences(summary);
 
-function Landing({
-  onStart,
-  onStartRealtime,
-}: {
-  onStart: () => void;
-  onStartRealtime: () => void;
-}) {
-  return (
-    <div className="min-h-screen bg-background text-foreground">
-      <section className="settle mx-auto flex min-h-screen max-w-md flex-col px-6 pb-10 pt-14">
-        <h1 className="mt-16 font-display text-5xl leading-none text-balance">
-          A visit into a virtual gallery.
-        </h1>
-        <p className="mt-5 text-base text-muted-foreground text-pretty">
-          Imagine you are entering a small gallery when clicking on the button below. Explore
-          artworks in a different way than usual.
-        </p>
-        <p className="mt-8 text-sm text-muted-foreground">
-          Explore silently with text, or enable voice for a spoken tour. Headphones are recommended
-          for voice.
-        </p>
-        <a
-          href="/monitor"
-          target="_blank"
-          rel="noreferrer"
-          className="mt-5 text-sm underline underline-offset-4"
+    // Default to voice connection
+    unlockAudio();
+    void guide.connectRealtime();
+    setStage("room");
+  };
+
+  // ── Step 4: Artwork Selection ──
+  const handleSelectArtwork = (hanging: Hanging) => {
+    setActiveHanging(hanging);
+    guide.approach(hanging.art);
+    guide.warmUp(hanging.art);
+    void guide.describe(hanging.art);
+
+    setHeardHangings((prev) =>
+      prev.some((h) => h.art.id === hanging.art.id) ? prev : [...prev, hanging],
+    );
+
+    setStage("artwork");
+  };
+
+  // ── Step 5: Back to Room from Artwork ──
+  const handleBackToRoom = () => {
+    if (activeHanging) {
+      guide.prepareReturn(activeHanging.art);
+    }
+    setActiveHanging(null);
+
+    // If user has heard all 3 works, offer room summary
+    if (heardHangings.length >= hangings.length) {
+      setStage("summary");
+    } else {
+      setStage("room");
+    }
+  };
+
+  // ── Step 6: Room Summary actions ──
+  const handleNextRoom = () => {
+    const nextNum = roomNumber + 1;
+    setRoomNumber(nextNum);
+    setRoomName(nextNum === 4 ? "IMPRESSIONISM" : "MODERN MASTERS");
+    setHeardHangings([]);
+    setHangings(hangRoom());
+    setStage("room");
+  };
+
+  // ── Step 1 View: Onboarding Quiz ──
+  if (stage === "quiz") {
+    return <OnboardingQuiz onComplete={handleQuizComplete} />;
+  }
+
+  // ── Step 2 View: AI Profile Import ──
+  if (stage === "ai-profile") {
+    return (
+      <AiProfileImport
+        onSubmit={(text) => finishOnboarding(text)}
+        onSkip={() => finishOnboarding(null)}
+      />
+    );
+  }
+
+  // ── Step 3 View: Earbuds Pocket Mode ──
+  if (stage === "earbuds") {
+    return (
+      <div className="relative">
+        <EarbudsScreen
+          caption={guide.caption || "Guide listening in your ear…"}
+          speaking={guide.speaking}
+          paused={paused}
+          onPause={() => {
+            if (guide.speaking) {
+              guide.stop();
+              setPaused(true);
+            } else {
+              setPaused(false);
+            }
+          }}
+          onTap={() => {
+            if (guide.speaking) {
+              guide.stop();
+              setPaused(true);
+            } else {
+              setPaused(false);
+            }
+          }}
+        />
+        {/* Quick button to leave pocket mode */}
+        <button
+          type="button"
+          onClick={() => setStage(activeHanging ? "artwork" : "room")}
+          className="fixed bottom-6 right-6 z-50 rounded-full border border-white/20 bg-black/60 px-4 py-2 text-xs font-semibold text-white/80 backdrop-blur-md transition hover:bg-black/90"
         >
-          Open AI monitor ↗
-        </a>
-        <div className="mt-auto pt-10">
-          <Button
-            onClick={onStartRealtime}
-            className="mb-3 h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+          Exit pocket mode
+        </button>
+      </div>
+    );
+  }
+
+  // ── Step 5 View: Artwork Detail (Conversational) ──
+  if (stage === "artwork" && activeHanging) {
+    const pick = getArtworkPick(activeHanging.art.id);
+    return (
+      <div className="relative">
+        <ArtworkDetailView
+          artwork={activeHanging.art}
+          caption={guide.caption}
+          speaking={guide.speaking}
+          thinking={guide.thinking}
+          suggestions={pick.questions}
+          onBack={handleBackToRoom}
+          onSend={(text) => void guide.say(text, activeHanging.art)}
+          onStop={guide.stop}
+          voiceEnabled={guide.voiceEnabled}
+          live={
+            guide.realtime
+              ? {
+                  micOn: guide.micOn,
+                  userSpeaking: guide.userSpeaking,
+                  toggleMic: guide.toggleMic,
+                }
+              : undefined
+          }
+        />
+
+        {/* Top utility buttons: Pocket mode & Inspect image */}
+        <div className="fixed top-4 right-4 z-40 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setStage("artwork-image")}
+            className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white/80 backdrop-blur-md transition hover:bg-white/20"
           >
-            Enter with voice
-          </Button>
-          <Button
-            onClick={onStart}
-            className="h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+            Inspect painting
+          </button>
+          <button
+            type="button"
+            onClick={() => setStage("earbuds")}
+            title="Pocket mode"
+            className="grid size-8 place-items-center rounded-full border border-white/15 bg-white/10 text-white/80 backdrop-blur-md transition hover:bg-white/20"
           >
-            Enter without voice<span aria-hidden="true">→</span>
-          </Button>
+            🎧
+          </button>
         </div>
+      </div>
+    );
+  }
+
+  // ── Artwork Image Zoom Inspection View ──
+  if (stage === "artwork-image" && activeHanging) {
+    return (
+      <section className="settle fixed inset-0 z-40 flex flex-col bg-black">
+        <div className="relative min-h-0 flex-1">
+          <ZoomableImage src={activeHanging.art.image} alt={activeHanging.art.title} />
+          <button
+            onClick={() => setStage("artwork")}
+            aria-label="Back to conversation"
+            className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-black/60"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+        </div>
+        <RealtimeControls
+          status={guide.realtimeStatus}
+          voiceEnabled={guide.voiceEnabled}
+          caption={guide.caption}
+          error={guide.realtimeError}
+          connectionDetail={guide.connectionDetail}
+          micOn={guide.micOn}
+          researching={guide.researching}
+          researchError={guide.researchError}
+          onEnable={() => void guide.connectRealtime()}
+          onDisable={guide.disconnectRealtime}
+        />
       </section>
+    );
+  }
+
+  // ── Step 6 View: Room Summary ──
+  if (stage === "summary") {
+    return (
+      <RoomSummaryView
+        currentRoomNumber={roomNumber}
+        nextRoomNumber={roomNumber + 1}
+        nextRoomName="IMPRESSIONISM"
+        heardHangings={heardHangings.length > 0 ? heardHangings : hangings}
+        onPause={() => setStage("earbuds")}
+        onContinue={handleNextRoom}
+      />
+    );
+  }
+
+  // ── 3D Gallery View ──
+  if (stage === "3d-gallery") {
+    return (
+      <div className="relative">
+        <Classic3DMuseum
+          hangings={hangings}
+          guide={guide}
+          onSwitchToPicks={() => setStage("room")}
+        />
+      </div>
+    );
+  }
+
+  // ── Step 4 View: Room Entry ("Walk in. It starts, and it picks.") ──
+  return (
+    <div className="relative min-h-screen">
+      <RoomEntryView
+        roomName={`ROOM ${roomNumber} · ${roomName}`}
+        hangings={hangings}
+        caption={guide.caption || "Twenty-six works in here. Three are worth your time. Start on your left."}
+        speaking={guide.speaking}
+        onSelectArtwork={handleSelectArtwork}
+        onWrongRoom={() => setStage("summary")}
+        pickedDescriptions={pickedDescriptions}
+      />
+
+      {/* Floating navigation bar at bottom */}
+      <div className="fixed bottom-4 inset-x-0 z-30 flex items-center justify-center gap-3 px-5">
+        <button
+          type="button"
+          onClick={() => setStage("earbuds")}
+          className="flex items-center gap-2 rounded-full border border-white/20 bg-black/70 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-black/90 active:scale-95"
+        >
+          <span>🎧</span>
+          <span>Pocket mode</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStage("3d-gallery")}
+          className="flex items-center gap-2 rounded-full border border-white/20 bg-black/70 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-black/90 active:scale-95"
+        >
+          <span>🏛️</span>
+          <span>3D Room</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStage("quiz")}
+          className="rounded-full border border-white/20 bg-black/70 px-4 py-2.5 text-xs font-semibold text-white/80 backdrop-blur-md transition hover:bg-black/90 active:scale-95"
+        >
+          Preferences
+        </button>
+      </div>
+
+      {/* Audio controls indicator */}
+      <div className="fixed top-4 right-4 z-30">
+        <RealtimeMiniIndicator guide={guide} />
+      </div>
     </div>
   );
 }
 
-function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }) {
+/** Subtle indicator for voice connection in the corner */
+function RealtimeMiniIndicator({ guide }: { guide: MuseumGuide }) {
+  if (!guide.voiceEnabled) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          unlockAudio();
+          void guide.connectRealtime();
+        }}
+        className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white/80 backdrop-blur-md transition hover:bg-white/20"
+      >
+        Enable voice
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-xs text-white/70 backdrop-blur-md">
+      <span
+        className={`size-2 rounded-full ${
+          guide.realtimeStatus === "ready"
+            ? "bg-emerald-400"
+            : guide.realtimeStatus === "connecting"
+              ? "animate-pulse bg-amber-400"
+              : "bg-white/40"
+        }`}
+      />
+      <span className="font-mono text-[11px]">{guide.realtimeStatus}</span>
+    </div>
+  );
+}
+
+/** Preserved 3D virtual room gallery */
+function Classic3DMuseum({
+  hangings,
+  guide,
+  onSwitchToPicks,
+}: {
+  hangings: Hanging[];
+  guide: MuseumGuide;
+  onSwitchToPicks: () => void;
+}) {
   const [destination, setDestination] = useState<Destination | null>(null);
   const [viewing, setViewing] = useState<Hanging | null>(null);
   const walking = destination !== null && viewing === null;
-
-  useEffect(() => {
-    if (viewing) enterPage("artwork", { artwork: viewing.art.title, wall: viewing.wall });
-    else enterPage("museum", { layout: hangings.map((h) => `${h.wall}:${h.art.id}`).join(",") });
-  }, [viewing, hangings]);
 
   const select = (wall: Wall) => {
     if (viewing) return;
@@ -134,9 +444,9 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
   };
 
   const back = () => {
-    if (viewing) guide.prepareReturn(viewing.art); // a "what next" line for when they reach the middle
+    if (viewing) guide.prepareReturn(viewing.art);
     setViewing(null);
-    setDestination("start"); // walk back to where they came in
+    setDestination("start");
   };
 
   return (
@@ -161,13 +471,39 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
           intro
         />
       </Suspense>
-      {/* Keep the live voice controls visible while walking; navigation never pauses audio. */}
+
+      {/* Mode switcher back to curated picks */}
+      <div className="fixed top-4 left-4 z-30">
+        <button
+          type="button"
+          onClick={onSwitchToPicks}
+          className="rounded-full border border-white/20 bg-black/60 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-black/90"
+        >
+          ← Curated picks
+        </button>
+      </div>
+
       {!viewing && (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
-          <GuideRealtimeControls guide={guide} />
+          <RealtimeControls
+            status={guide.realtimeStatus}
+            voiceEnabled={guide.voiceEnabled}
+            caption={guide.caption}
+            error={guide.realtimeError}
+            connectionDetail={guide.connectionDetail}
+            micOn={guide.micOn}
+            researching={guide.researching}
+            researchError={guide.researchError}
+            onEnable={() => void guide.connectRealtime()}
+            onDisable={guide.disconnectRealtime}
+          />
           {!walking && (
             <ChatBar
-              suggestions={ROOM_SUGGESTIONS}
+              suggestions={[
+                "Which painting should I see first?",
+                "Tell me about this gallery",
+                "How long does a visit take?",
+              ]}
               onSend={(t) => void guide.say(t, null)}
               onInterrupt={guide.stop}
               thinking={guide.thinking}
@@ -186,95 +522,45 @@ function Museum({ hangings, guide }: { hangings: Hanging[]; guide: MuseumGuide }
           )}
         </div>
       )}
-      {viewing && <ArtworkView hanging={viewing} guide={guide} onBack={back} />}
+
+      {viewing && (
+        <section className="settle fixed inset-0 z-20 flex flex-col bg-black">
+          <div className="relative min-h-0 flex-1">
+            <ZoomableImage src={viewing.art.image} alt={viewing.art.title} />
+            <button
+              onClick={back}
+              aria-label="Back to the gallery"
+              className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-black/60"
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+          </div>
+          <RealtimeControls
+            status={guide.realtimeStatus}
+            voiceEnabled={guide.voiceEnabled}
+            caption={guide.caption}
+            error={guide.realtimeError}
+            connectionDetail={guide.connectionDetail}
+            micOn={guide.micOn}
+            researching={guide.researching}
+            researchError={guide.researchError}
+            onEnable={() => void guide.connectRealtime()}
+            onDisable={guide.disconnectRealtime}
+          />
+        </section>
+      )}
     </div>
-  );
-}
-
-// Question starters: a few things a visitor might want to ask about the painting in front of them.
-function artworkSuggestions(art: { artist: string }): string[] {
-  return [
-    `Who was ${art.artist}?`,
-    "What's the story behind this?",
-    "How was this made?",
-    "What does it symbolize?",
-    "What makes this special?",
-  ];
-}
-
-const ROOM_SUGGESTIONS = [
-  "Which painting should I see first?",
-  "Tell me about this gallery",
-  "How long does a visit take?",
-];
-
-function GuideRealtimeControls({ guide }: { guide: MuseumGuide }) {
-  return (
-    <RealtimeControls
-      status={guide.realtimeStatus}
-      voiceEnabled={guide.voiceEnabled}
-      caption={guide.caption}
-      error={guide.realtimeError}
-      connectionDetail={guide.connectionDetail}
-      micOn={guide.micOn}
-      researching={guide.researching}
-      researchError={guide.researchError}
-      onEnable={() => void guide.connectRealtime()}
-      onDisable={guide.disconnectRealtime}
-    />
-  );
-}
-
-// Just the artwork: shown whole, zoomable, with a back button and the chat bar.
-function ArtworkView({
-  hanging,
-  guide,
-  onBack,
-}: {
-  hanging: Hanging;
-  guide: MuseumGuide;
-  onBack: () => void;
-}) {
-  const { art } = hanging;
-  return (
-    <section className="settle fixed inset-0 z-20 flex flex-col bg-black">
-      <div className="relative min-h-0 flex-1">
-        <ZoomableImage src={art.image} alt={art.title} />
-        <button
-          onClick={onBack}
-          aria-label="Back to the gallery"
-          className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-black/60"
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </button>
-      </div>
-      <GuideRealtimeControls guide={guide} />
-      <ChatBar
-        key={art.id}
-        suggestions={artworkSuggestions(art)}
-        onSend={(t) => void guide.say(t, art)}
-        onInterrupt={guide.stop}
-        thinking={guide.thinking}
-        speaking={guide.speaking}
-        voiceEnabled={guide.voiceEnabled && guide.realtime}
-        live={
-          guide.realtime
-            ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic }
-            : undefined
-        }
-      />
-    </section>
   );
 }

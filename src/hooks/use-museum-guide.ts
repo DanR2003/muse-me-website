@@ -44,6 +44,7 @@ import {
   subscribeSpeaking,
   waitForSpeechEnd,
 } from "@/lib/voice";
+import { loadPreferences, preferenceSummary } from "@/lib/visitor-preferences";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -195,6 +196,13 @@ export function useMuseumGuide(hangings: Hanging[]) {
     mounted.current = true;
     memory.current.restore();
     notes.current = memory.current.notes();
+    const savedPrefs = loadPreferences();
+    if (savedPrefs) {
+      const summary = preferenceSummary(savedPrefs);
+      if (summary && !notes.current.includes(summary)) {
+        notes.current.push(summary);
+      }
+    }
     seen.current = hangings
       .filter((h) => memory.current.seen.includes(h.art.id))
       .map((h) => h.art.title);
@@ -961,6 +969,17 @@ export function useMuseumGuide(hangings: Hanging[]) {
     [sayLive, room, stop, standing, syncContext, listen, work],
   );
 
+  const applyPreferences = useCallback(
+    (summary: string) => {
+      if (summary && !notes.current.includes(summary)) {
+        notes.current.push(summary);
+        memory.current.addMessage({ role: "user", content: `Visitor preferences: ${summary}`, artworkId: null });
+        void syncContext().catch(() => {});
+      }
+    },
+    [syncContext],
+  );
+
   return {
     thinking,
     voiceEnabled,
@@ -976,6 +995,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
     prepareReturn,
     speakReturn,
     say,
+    applyPreferences,
     // realtime voice
     connectRealtime,
     disconnectRealtime,
