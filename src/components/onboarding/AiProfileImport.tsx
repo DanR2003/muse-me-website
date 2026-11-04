@@ -1,5 +1,5 @@
-// Optional step shown after the quiz: let the visitor paste an AI-generated description of how they
-// like things explained. The prompt is displayed for them to copy, then they paste the answer back.
+// Step 2: "Or let the AI you already use answer for you" (optional)
+// Exactly matching Sheet 1, Phone 3.
 import { useCallback, useRef, useState } from "react";
 import { AI_PROFILE_PROMPT } from "@/lib/visitor-preferences";
 
@@ -20,7 +20,6 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Clipboard API unavailable — select the text so the visitor can copy manually.
       textareaRef.current?.focus();
     }
   }, []);
@@ -44,108 +43,112 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
   const hasContent = profile.trim().length > 0;
 
   return (
-    <div className="settle flex min-h-dvh flex-col items-center justify-center bg-[#1d1916] px-5 py-12 text-white">
-      <div className="w-full max-w-md space-y-8">
-        {/* Title */}
-        <h1 className="text-center font-display text-2xl font-medium tracking-tight text-white/95 sm:text-3xl">
-          Already have an AI that knows&nbsp;you?
-        </h1>
+    <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
+      <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(1.75rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]">
+        <div className="settle space-y-6">
+          {/* Title */}
+          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-gray-950 leading-tight">
+            Already have an AI that knows you?
+          </h1>
 
-        {/* Prompt box */}
-        <div className="relative rounded-xl bg-white/[.07] p-5 ring-1 ring-white/10">
-          <span className="eyebrow mb-3 block text-white/50">Send it this</span>
-
-          <p className="pr-8 text-sm leading-relaxed text-white/80">
-            {AI_PROFILE_PROMPT}
-          </p>
-
-          <button
-            type="button"
-            onClick={copyPrompt}
-            aria-label={copied ? "Copied" : "Copy prompt to clipboard"}
-            className="absolute right-3 top-3 grid size-9 place-items-center rounded-lg text-white/50 transition hover:bg-white/10 hover:text-white/80 active:scale-95"
-          >
-            {copied ? (
-              /* check icon */
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+          {/* SEND IT THIS card */}
+          <div className="relative rounded-2xl bg-[#f4f2ec] p-5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-gray-600">
+                SEND IT THIS
+              </span>
+              <button
+                type="button"
+                onClick={copyPrompt}
+                aria-label={copied ? "Copied" : "Copy prompt"}
+                className="grid size-9 place-items-center rounded-xl bg-[#1e295d] text-white shadow-sm transition hover:bg-[#151c42] active:scale-95"
               >
-                <path d="M20 6 9 17l-5-5" />
-              </svg>
-            ) : (
-              /* clipboard icon */
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="9" y="9" width="13" height="13" rx="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </svg>
+                {copied ? (
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                ) : (
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <rect x="9" y="9" width="13" height="13" rx="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                )}
+              </button>
+            </div>
+
+            <p className="mt-3 text-base leading-relaxed text-gray-800 font-normal">
+              {AI_PROFILE_PROMPT}
+            </p>
+
+            {copied && (
+              <span className="settle mt-2 inline-block text-xs font-semibold text-emerald-700">
+                Copied to clipboard!
+              </span>
             )}
-          </button>
+          </div>
 
-          {copied && (
-            <span className="settle absolute right-12 top-4 text-xs font-medium text-white/70">
-              Copied!
-            </span>
-          )}
-        </div>
-
-        {/* Privacy note */}
-        <p className="text-center text-xs leading-relaxed text-white/45">
-          That is the whole prompt. Nothing hidden, nothing about you leaves your
-          chat.
-        </p>
-
-        {/* Drop zone / paste area */}
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={readDroppedFile}
-          className={`rounded-xl border-2 border-dashed transition-colors ${
-            dragOver
-              ? "border-white/40 bg-white/[.06]"
-              : "border-white/15 bg-transparent"
-          }`}
-        >
-          <textarea
-            ref={textareaRef}
-            value={profile}
-            onChange={(e) => setProfile(e.target.value)}
-            placeholder="Paste its answer here"
-            rows={5}
-            className="w-full resize-none bg-transparent px-4 pt-4 pb-1 text-sm leading-relaxed text-white placeholder:text-white/40 outline-none"
-          />
-          <p className="px-4 pb-3 text-[11px] text-white/30">
-            or drop the file it gave you
+          {/* Privacy note */}
+          <p className="text-sm leading-relaxed text-gray-500 font-normal">
+            That is the whole prompt. Nothing hidden, nothing about you leaves your chat.
           </p>
+
+          {/* Drop / Paste box */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={readDroppedFile}
+            className={`rounded-2xl border-2 border-dashed p-4 transition-colors ${
+              dragOver ? "border-[#1e295d] bg-blue-50/40" : "border-gray-300 bg-white"
+            }`}
+          >
+            <label className="block text-base font-bold text-gray-900" htmlFor="ai-answer-input">
+              Paste its answer here
+            </label>
+            <p className="mt-0.5 text-xs text-gray-400">or drop the file it gave you</p>
+            <textarea
+              id="ai-answer-input"
+              ref={textareaRef}
+              value={profile}
+              onChange={(e) => setProfile(e.target.value)}
+              rows={4}
+              placeholder="e.g. Likes direct analogies, concise points..."
+              className="mt-3 w-full resize-none rounded-xl border border-gray-200 bg-gray-50/50 p-3 text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1e295d] focus:bg-white focus:outline-none"
+            />
+          </div>
         </div>
 
-        {/* Actions */}
-        <div className="flex flex-col items-center gap-4">
+        {/* Bottom actions */}
+        <div className="settle flex flex-col items-center gap-4 pt-6 pb-2">
           <button
             type="button"
             disabled={!hasContent}
             onClick={() => onSubmit(profile.trim())}
-            className="w-full rounded-full bg-[#1a2236] px-6 py-3.5 text-sm font-semibold text-white transition enabled:hover:bg-[#253050] enabled:active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40"
+            className={`w-full rounded-full py-4 text-center text-lg font-semibold transition-all duration-150 ${
+              hasContent
+                ? "bg-[#1e295d] text-white shadow-sm hover:bg-[#151c42] active:scale-[0.98]"
+                : "cursor-not-allowed bg-gray-200 text-gray-400"
+            }`}
           >
             Use this
           </button>
@@ -153,9 +156,9 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
           <button
             type="button"
             onClick={onSkip}
-            className="text-sm text-white/50 transition hover:text-white/70"
+            className="text-base font-medium text-gray-500 hover:text-gray-800 transition"
           >
-            Skip, I'll just tap
+            Skip, I will just tap
           </button>
         </div>
       </div>

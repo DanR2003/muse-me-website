@@ -1,9 +1,6 @@
-// "Earbuds in. Screen dark." — the ambient view shown while the guide is talking.
-// The phone stays in the visitor's pocket; earbuds do the work. A single tap anywhere
-// pauses or resumes the guide, and a large waveform + subtitle give just enough feedback
-// if the visitor does glance at the screen.
-
-import { useCallback, useEffect, useRef } from "react";
+// Step 3: "Earbuds in. Screen dark."
+// Exactly matching Sheet 2, Phone 3.
+import { useCallback, useEffect } from "react";
 
 type EarbudsScreenProps = {
   caption: string;
@@ -11,27 +8,21 @@ type EarbudsScreenProps = {
   onPause: () => void;
   onTap: () => void;
   paused: boolean;
+  onExit?: () => void;
 };
 
-const BAR_COUNT = 7;
+// 9 symmetrical waveform bars
+const BAR_HEIGHTS = [24, 36, 48, 64, 80, 64, 48, 36, 24];
 
-/** Random-ish animation delay for each bar so the waveform looks organic. */
-const BAR_DELAYS = Array.from({ length: BAR_COUNT }, (_, i) => `${(i * 0.15).toFixed(2)}s`);
-
-export function EarbudsScreen({ caption, speaking, onPause, onTap, paused }: EarbudsScreenProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  // A single tap anywhere = pause/resume.
-  const handleTap = useCallback(
-    (e: React.PointerEvent) => {
-      // Ignore drags: only handle quick, low-movement presses.
-      if (e.type === "pointerup") return;
-      onTap();
-    },
-    [onTap],
-  );
-
-  // Lock the screen to dark when this component mounts (meta theme-color).
+export function EarbudsScreen({
+  caption,
+  speaking,
+  onPause,
+  onTap,
+  paused,
+  onExit,
+}: EarbudsScreenProps) {
+  // Lock theme color to dark navy
   useEffect(() => {
     const meta =
       document.querySelector<HTMLMetaElement>('meta[name="theme-color"]') ??
@@ -42,15 +33,18 @@ export function EarbudsScreen({ caption, speaking, onPause, onTap, paused }: Ear
         return m;
       })();
     const prev = meta.content;
-    meta.content = "#000000";
+    meta.content = "#121626";
     return () => {
       meta.content = prev;
     };
   }, []);
 
+  const handleTap = useCallback(() => {
+    onTap();
+  }, [onTap]);
+
   return (
     <div
-      ref={containerRef}
       role="button"
       tabIndex={0}
       aria-label={paused ? "Resume guide" : "Pause guide"}
@@ -61,90 +55,97 @@ export function EarbudsScreen({ caption, speaking, onPause, onTap, paused }: Ear
           onTap();
         }
       }}
-      className="settle fixed inset-0 z-50 flex select-none flex-col items-center justify-center bg-black"
+      className="settle fixed inset-0 z-50 flex select-none flex-col justify-between bg-[#121626] text-white"
       style={{ touchAction: "manipulation" }}
     >
-      {/* ── Waveform ── */}
-      <div className="flex h-16 items-end justify-center gap-[6px]" aria-hidden="true">
-        {BAR_DELAYS.map((delay, i) => (
-          <span
-            key={i}
-            className="w-1 rounded-full"
-            style={{
-              backgroundColor: "rgba(255,255,255,0.35)",
-              height: "100%",
-              transformOrigin: "center bottom",
-              animation: speaking && !paused ? `earbuds-wave 1.1s ease-in-out ${delay} infinite` : "none",
-              transform: speaking && !paused ? undefined : "scaleY(0.18)",
-              transition: "transform 0.3s ease",
+      {/* Top bar with subtle back/exit button */}
+      <div className="flex items-center justify-end px-6 pt-[max(1.5rem,env(safe-area-inset-top))]">
+        {onExit && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onExit();
             }}
-          />
-        ))}
+            className="rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white/70 backdrop-blur-md hover:bg-white/20 transition"
+          >
+            Leave dark screen
+          </button>
+        )}
       </div>
 
-      {/* ── Caption ── */}
-      <p className="mt-8 max-w-xs px-6 text-center font-sans text-base leading-relaxed text-white/70">
-        {caption}
-      </p>
+      {/* Main Content: Waveform, Caption, Pause button */}
+      <div className="flex flex-col items-center justify-center px-8">
+        {/* 9-bar Periwinkle Waveform */}
+        <div className="flex h-24 items-center justify-center gap-2" aria-hidden="true">
+          {BAR_HEIGHTS.map((baseHeight, i) => (
+            <span
+              key={i}
+              className="w-1.5 rounded-full bg-[#8f9df0] transition-all"
+              style={{
+                height: `${baseHeight}px`,
+                animation:
+                  speaking && !paused
+                    ? `earbuds-dance 1s ease-in-out ${(i * 0.11).toFixed(2)}s infinite alternate`
+                    : "none",
+                transformOrigin: "center",
+                opacity: paused ? 0.4 : 1,
+              }}
+            />
+          ))}
+        </div>
 
-      {/* ── Play / Pause button ── */}
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onPause();
-        }}
-        aria-label={paused ? "Play" : "Pause"}
-        className="mt-10 grid size-16 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 active:scale-95"
-      >
-        {paused ? (
-          /* ▶ Play */
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11.04-6.86a1 1 0 0 0 0-1.72L9.5 4.28a1 1 0 0 0-1.5.86Z" />
-          </svg>
-        ) : (
-          /* ⏸ Pause */
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <rect x="6" y="4" width="4" height="16" rx="1" />
-            <rect x="14" y="4" width="4" height="16" rx="1" />
-          </svg>
-        )}
-      </button>
+        {/* Caption */}
+        <p className="mt-10 max-w-sm text-center text-xl font-normal leading-relaxed text-white">
+          {caption || "Talking about the small one on your left."}
+        </p>
 
-      {/* ── Hint ── */}
-      <p className="mt-6 text-center text-xs tracking-wide text-white/30">
-        You do not need to look at this.
-      </p>
+        {/* Circular Pause / Play Outline Button */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onPause();
+          }}
+          aria-label={paused ? "Resume" : "Pause"}
+          className="mt-12 grid size-20 place-items-center rounded-full border-2 border-white bg-transparent text-white transition hover:scale-105 active:scale-95"
+        >
+          {paused ? (
+            /* Play Icon */
+            <svg
+              width="28"
+              height="28"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="translate-x-0.5"
+            >
+              <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11.04-6.86a1 1 0 0 0 0-1.72L9.5 4.28a1 1 0 0 0-1.5.86Z" />
+            </svg>
+          ) : (
+            /* Pause Icon */
+            <div className="flex gap-2">
+              <span className="h-6 w-1.5 rounded-xs bg-white" />
+              <span className="h-6 w-1.5 rounded-xs bg-white" />
+            </div>
+          )}
+        </button>
 
-      {/* ── Keyframe injected once ── */}
-      <WaveKeyframes />
+        {/* Note below */}
+        <p className="mt-8 text-center text-sm font-normal text-[#858b9f]">
+          You do not need to look at this.
+        </p>
+      </div>
+
+      {/* Bottom spacer */}
+      <div className="pb-[max(2rem,env(safe-area-inset-bottom))]" />
+
+      {/* Waveform Keyframe */}
+      <style>{`
+        @keyframes earbuds-dance {
+          0% { transform: scaleY(0.35); }
+          100% { transform: scaleY(1.15); }
+        }
+      `}</style>
     </div>
   );
-}
-
-/**
- * Injects the `earbuds-wave` keyframes into the page exactly once.
- * Uses a larger scaleY range than the ChatBar `wave-bar` for visibility on a dark screen.
- */
-function WaveKeyframes() {
-  useEffect(() => {
-    const id = "earbuds-wave-keyframes";
-    if (document.getElementById(id)) return;
-    const style = document.createElement("style");
-    style.id = id;
-    style.textContent = `
-@keyframes earbuds-wave {
-  0%, 100% { transform: scaleY(0.18); }
-  50%      { transform: scaleY(1);    }
-}
-@media (prefers-reduced-motion: reduce) {
-  .earbuds-wave { animation: none !important; }
-}`;
-    document.head.appendChild(style);
-    return () => {
-      style.remove();
-    };
-  }, []);
-
-  return null;
 }

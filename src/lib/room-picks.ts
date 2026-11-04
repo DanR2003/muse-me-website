@@ -1,5 +1,5 @@
 // Curated hooks and suggested follow-up questions for artworks in the room.
-// Matches the "PICKED FOR YOU" style from Sheet 2 Step 4 & 5.
+// Exactly matching Sheet 2, Step 4 & 5.
 
 export type CuratedPick = {
   label: string; // e.g. "The small one, by the window"
@@ -9,57 +9,57 @@ export type CuratedPick = {
 
 export const ARTWORK_PICKS: Record<string, CuratedPick> = {
   "girl-with-a-pearl-earring": {
-    label: "The small one, on your left",
-    hook: "Almost everyone walks straight past its subtle reflection.",
+    label: "The small one, by the window",
+    hook: "Almost everyone walks straight past it.",
     questions: [
       "Why was it painted at all?",
-      "Is that really a pearl?",
-      "Who was the young woman?",
+      "What did that colour cost then?",
+      "What else happened that year?",
     ],
   },
   "the-fighting-temeraire": {
     label: "The big one, far wall",
-    hook: "There is an invisible steam tug pulling an empire's ghost.",
+    hook: "There is something painted underneath it.",
     questions: [
-      "What did that sunset mean in 1839?",
-      "Why did Turner alter the ship's masts?",
-      "How did critics react back then?",
+      "Why was it painted at all?",
+      "What did that colour cost then?",
+      "What else happened that year?",
     ],
   },
   "a-sunday-on-la-grande-jatte": {
     label: "The one by the door",
-    hook: "Every dot was placed with mathematical precision.",
+    hook: "The only one in here he never sold.",
     questions: [
+      "Why was it painted at all?",
       "What did that colour cost then?",
-      "Why is there a monkey on a leash?",
-      "How long did it take Seurat to finish?",
+      "What else happened that year?",
     ],
   },
   "the-childs-bath": {
-    label: "The intimate one, center wall",
-    hook: "Cassatt captured quiet domestic rituals no male artist saw.",
+    label: "The small one, by the window",
+    hook: "Almost everyone walks straight past it.",
     questions: [
-      "How did Japanese woodblocks influence this?",
-      "Who were the mother and child?",
-      "Why was Cassatt invited to join the Impressionists?",
+      "Why was it painted at all?",
+      "What did that colour cost then?",
+      "What else happened that year?",
     ],
   },
   "two-sisters-on-the-terrace": {
-    label: "The bright portrait, right wall",
-    hook: "Despite the title, the models were not related at all.",
+    label: "The big one, far wall",
+    hook: "There is something painted underneath it.",
     questions: [
-      "Where was this terrace located?",
-      "How did Renoir achieve that shimmering light?",
-      "What makes Renoir's palette unique?",
+      "Why was it painted at all?",
+      "What did that colour cost then?",
+      "What else happened that year?",
     ],
   },
   "the-dream": {
-    label: "The exotic one, far wall",
-    hook: "Rousseau never left France to paint this lush jungle.",
+    label: "The one by the door",
+    hook: "The only one in here he never sold.",
     questions: [
-      "Why is there a red sofa in the jungle?",
-      "Where did Rousseau find these plants and animals?",
-      "What did Picasso think of Rousseau's work?",
+      "Why was it painted at all?",
+      "What did that colour cost then?",
+      "What else happened that year?",
     ],
   },
 };
@@ -67,8 +67,8 @@ export const ARTWORK_PICKS: Record<string, CuratedPick> = {
 export function getArtworkPick(id: string): CuratedPick {
   return (
     ARTWORK_PICKS[id] ?? {
-      label: "Selected artwork",
-      hook: "A masterwork with hidden details waiting to be discovered.",
+      label: "The small one, by the window",
+      hook: "Almost everyone walks straight past it.",
       questions: [
         "Why was it painted at all?",
         "What did that colour cost then?",

@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { enterPage } from "@/lib/visit-timing";
 import { chooseProvider } from "@/lib/ai-provider";
 import { hangRoom, type Hanging, type Wall } from "@/lib/museum";
+import { artworks as activeArtworks, archivedArtworks, type Artwork } from "@/lib/artworks";
 import { unlockAudio } from "@/lib/voice";
 import { useMuseumGuide, type MuseumGuide } from "@/hooks/use-museum-guide";
 import { RealtimeControls } from "@/components/museum/RealtimeControls";
@@ -75,6 +76,10 @@ function Index() {
   const [roomNumber, setRoomNumber] = useState(3);
   const [roomName, setRoomName] = useState("GOLDEN AGE");
 
+  // Modals
+  const [showCatalog, setShowCatalog] = useState(false);
+  const [showRoomPicker, setShowRoomPicker] = useState(false);
+
   // Pre-warm AI backend & audio cache
   useEffect(() => {
     void chooseProvider();
@@ -87,10 +92,10 @@ function Index() {
 
   // Construct picked descriptions from curated hooks
   const pickedDescriptions = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { label: string; hook: string }>();
     for (const h of hangings) {
       const pick = getArtworkPick(h.art.id);
-      map.set(h.art.id, `${pick.label} — ${pick.hook}`);
+      map.set(h.art.id, { label: pick.label, hook: pick.hook });
     }
     return map;
   }, [hangings]);
@@ -163,6 +168,14 @@ function Index() {
     setStage("room");
   };
 
+  const handleSelectSpecificRoom = (num: number, name: string) => {
+    setRoomNumber(num);
+    setRoomName(name);
+    setHeardHangings([]);
+    setHangings(hangRoom());
+    setShowRoomPicker(false);
+  };
+
   // ── Step 1 View: Onboarding Quiz ──
   if (stage === "quiz") {
     return <OnboardingQuiz onComplete={handleQuizComplete} />;
@@ -181,37 +194,28 @@ function Index() {
   // ── Step 3 View: Earbuds Pocket Mode ──
   if (stage === "earbuds") {
     return (
-      <div className="relative">
-        <EarbudsScreen
-          caption={guide.caption || "Guide listening in your ear…"}
-          speaking={guide.speaking}
-          paused={paused}
-          onPause={() => {
-            if (guide.speaking) {
-              guide.stop();
-              setPaused(true);
-            } else {
-              setPaused(false);
-            }
-          }}
-          onTap={() => {
-            if (guide.speaking) {
-              guide.stop();
-              setPaused(true);
-            } else {
-              setPaused(false);
-            }
-          }}
-        />
-        {/* Quick button to leave pocket mode */}
-        <button
-          type="button"
-          onClick={() => setStage(activeHanging ? "artwork" : "room")}
-          className="fixed bottom-6 right-6 z-50 rounded-full border border-white/20 bg-black/60 px-4 py-2 text-xs font-semibold text-white/80 backdrop-blur-md transition hover:bg-black/90"
-        >
-          Exit pocket mode
-        </button>
-      </div>
+      <EarbudsScreen
+        caption={guide.caption || "Talking about the small one on your left."}
+        speaking={guide.speaking}
+        paused={paused}
+        onPause={() => {
+          if (guide.speaking) {
+            guide.stop();
+            setPaused(true);
+          } else {
+            setPaused(false);
+          }
+        }}
+        onTap={() => {
+          if (guide.speaking) {
+            guide.stop();
+            setPaused(true);
+          } else {
+            setPaused(false);
+          }
+        }}
+        onExit={() => setStage(activeHanging ? "artwork" : "room")}
+      />
     );
   }
 
@@ -230,6 +234,7 @@ function Index() {
           onSend={(text) => void guide.say(text, activeHanging.art)}
           onStop={guide.stop}
           voiceEnabled={guide.voiceEnabled}
+          onInspectImage={() => setStage("artwork-image")}
           live={
             guide.realtime
               ? {
@@ -241,20 +246,13 @@ function Index() {
           }
         />
 
-        {/* Top utility buttons: Pocket mode & Inspect image */}
-        <div className="fixed top-4 right-4 z-40 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setStage("artwork-image")}
-            className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white/80 backdrop-blur-md transition hover:bg-white/20"
-          >
-            Inspect painting
-          </button>
+        {/* Quick icon to switch to Pocket mode */}
+        <div className="fixed top-4 right-4 z-40">
           <button
             type="button"
             onClick={() => setStage("earbuds")}
-            title="Pocket mode"
-            className="grid size-8 place-items-center rounded-full border border-white/15 bg-white/10 text-white/80 backdrop-blur-md transition hover:bg-white/20"
+            title="Screen dark (pocket mode)"
+            className="grid size-9 place-items-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
           >
             🎧
           </button>
@@ -280,7 +278,7 @@ function Index() {
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
+              strokeWidth="2.5"
               strokeLinecap="round"
               strokeLinejoin="round"
               aria-hidden="true"
@@ -315,6 +313,7 @@ function Index() {
         heardHangings={heardHangings.length > 0 ? heardHangings : hangings}
         onPause={() => setStage("earbuds")}
         onContinue={handleNextRoom}
+        pickedDescriptions={pickedDescriptions}
       />
     );
   }
@@ -336,81 +335,113 @@ function Index() {
   return (
     <div className="relative min-h-screen">
       <RoomEntryView
-        roomName={`ROOM ${roomNumber} · ${roomName}`}
+        roomNumber={roomNumber}
+        roomName={roomName}
         hangings={hangings}
         caption={guide.caption || "Twenty-six works in here. Three are worth your time. Start on your left."}
         speaking={guide.speaking}
         onSelectArtwork={handleSelectArtwork}
-        onWrongRoom={() => setStage("summary")}
+        onWrongRoom={() => setShowRoomPicker(true)}
+        onSeeAllWorks={() => setShowCatalog(true)}
+        onPocketMode={() => setStage("earbuds")}
         pickedDescriptions={pickedDescriptions}
       />
 
-      {/* Floating navigation bar at bottom */}
-      <div className="fixed bottom-4 inset-x-0 z-30 flex items-center justify-center gap-3 px-5">
-        <button
-          type="button"
-          onClick={() => setStage("earbuds")}
-          className="flex items-center gap-2 rounded-full border border-white/20 bg-black/70 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-black/90 active:scale-95"
-        >
-          <span>🎧</span>
-          <span>Pocket mode</span>
-        </button>
-
+      {/* Floating control dock at bottom */}
+      <div className="fixed bottom-3 inset-x-0 z-30 flex items-center justify-center gap-2 px-5">
         <button
           type="button"
           onClick={() => setStage("3d-gallery")}
-          className="flex items-center gap-2 rounded-full border border-white/20 bg-black/70 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-black/90 active:scale-95"
+          className="rounded-full border border-gray-200 bg-white/95 px-3.5 py-1.5 text-xs font-semibold text-gray-700 shadow-sm backdrop-blur-md hover:bg-white active:scale-95 transition"
         >
-          <span>🏛️</span>
-          <span>3D Room</span>
+          🏛️ 3D Room
         </button>
-
         <button
           type="button"
           onClick={() => setStage("quiz")}
-          className="rounded-full border border-white/20 bg-black/70 px-4 py-2.5 text-xs font-semibold text-white/80 backdrop-blur-md transition hover:bg-black/90 active:scale-95"
+          className="rounded-full border border-gray-200 bg-white/95 px-3.5 py-1.5 text-xs font-semibold text-gray-700 shadow-sm backdrop-blur-md hover:bg-white active:scale-95 transition"
         >
           Preferences
         </button>
       </div>
 
-      {/* Audio controls indicator */}
-      <div className="fixed top-4 right-4 z-30">
-        <RealtimeMiniIndicator guide={guide} />
-      </div>
-    </div>
-  );
-}
+      {/* ── Catalog Modal: "See all 26 works" ── */}
+      {showCatalog && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4">
+          <div className="settle flex max-h-[85vh] w-full max-w-lg flex-col rounded-t-3xl sm:rounded-3xl bg-white p-6 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between pb-4 border-b border-gray-100">
+              <div>
+                <h3 className="text-xl font-bold text-gray-950">Collection Works</h3>
+                <p className="text-xs text-gray-500">All available exhibition artworks</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCatalog(false)}
+                className="grid size-8 place-items-center rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-3 py-4 pr-1">
+              {[...activeArtworks, ...archivedArtworks].map((art) => (
+                <div
+                  key={art.id}
+                  className="flex items-center gap-3 rounded-2xl border border-gray-100 p-2.5 hover:bg-gray-50"
+                >
+                  <img
+                    src={art.image}
+                    alt={art.title}
+                    className="size-14 rounded-xl object-cover bg-gray-100 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-sm text-gray-900 truncate">{art.title}</p>
+                    <p className="text-xs text-gray-500">{art.artist} · {art.year}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
-/** Subtle indicator for voice connection in the corner */
-function RealtimeMiniIndicator({ guide }: { guide: MuseumGuide }) {
-  if (!guide.voiceEnabled) {
-    return (
-      <button
-        type="button"
-        onClick={() => {
-          unlockAudio();
-          void guide.connectRealtime();
-        }}
-        className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white/80 backdrop-blur-md transition hover:bg-white/20"
-      >
-        Enable voice
-      </button>
-    );
-  }
-
-  return (
-    <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-xs text-white/70 backdrop-blur-md">
-      <span
-        className={`size-2 rounded-full ${
-          guide.realtimeStatus === "ready"
-            ? "bg-emerald-400"
-            : guide.realtimeStatus === "connecting"
-              ? "animate-pulse bg-amber-400"
-              : "bg-white/40"
-        }`}
-      />
-      <span className="font-mono text-[11px]">{guide.realtimeStatus}</span>
+      {/* ── Room Switcher Modal: "Wrong room?" ── */}
+      {showRoomPicker && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="settle w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
+            <h3 className="text-xl font-bold text-gray-950">Select Room</h3>
+            <p className="mt-1 text-xs text-gray-500">Pick which gallery room you are currently standing in</p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              {[
+                { num: 1, name: "RENAISSANCE MASTERS" },
+                { num: 2, name: "BAROQUE & ROCOCO" },
+                { num: 3, name: "GOLDEN AGE" },
+                { num: 4, name: "IMPRESSIONISM" },
+                { num: 5, name: "MODERN MASTERS" },
+              ].map((r) => (
+                <button
+                  key={r.num}
+                  type="button"
+                  onClick={() => handleSelectSpecificRoom(r.num, r.name)}
+                  className={`w-full rounded-2xl p-3.5 text-left text-sm font-semibold transition ${
+                    r.num === roomNumber
+                      ? "bg-[#1e295d] text-white"
+                      : "border border-gray-200 bg-white text-gray-800 hover:bg-gray-50"
+                  }`}
+                >
+                  Room {r.num} · {r.name}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRoomPicker(false)}
+              className="mt-5 w-full rounded-full border border-gray-200 py-3 text-center text-sm font-semibold text-gray-600 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

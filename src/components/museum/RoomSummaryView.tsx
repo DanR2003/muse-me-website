@@ -1,7 +1,5 @@
-// "Next room. Enjoy it." — room transition / summary view.
-// Shows what was heard in the current room, a note that nothing will repeat,
-// and gives the option to pause or continue walking.
-
+// Step 6: "Next room. Enjoy it."
+// Exactly matching Sheet 2, Phone 6.
 import type { Hanging } from "@/lib/museum";
 
 export type RoomSummaryViewProps = {
@@ -11,85 +9,102 @@ export type RoomSummaryViewProps = {
   heardHangings: Hanging[];
   onPause: () => void;
   onContinue: () => void;
+  pickedDescriptions?: Map<string, { label: string; hook: string }>;
 };
 
 export function RoomSummaryView({
   currentRoomNumber = 3,
   nextRoomNumber = 4,
-  nextRoomName = "IMPRESSIONISM",
+  nextRoomName = "[ROOM NAME]",
   heardHangings,
   onPause,
   onContinue,
+  pickedDescriptions,
 }: RoomSummaryViewProps) {
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-[#1a1a2e] text-white">
-      {/* ── Top Bar ── */}
-      <header className="settle flex items-center px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4">
-        <div className="flex items-center gap-2">
-          <span className="text-white/60" aria-hidden="true">
-            ◇
-          </span>
-          <span className="eyebrow text-white/70">
-            Room {nextRoomNumber} · {nextRoomName}
-          </span>
-        </div>
-      </header>
-
-      {/* ── Content ── */}
-      <div className="flex flex-1 flex-col px-5 pb-8">
-        <div className="settle mt-6">
-          <h1 className="font-display text-3xl font-bold leading-tight text-white">
-            {heardHangings.length} heard in Room {currentRoomNumber}.
-          </h1>
-          <p className="mt-4 text-base leading-relaxed text-white/70">
-            Walk on. I will start again when you are properly in the next room, and I will not repeat
-            myself.
-          </p>
-        </div>
-
-        {/* Heard items checklist */}
-        <div className="settle mt-8 flex flex-col gap-3" style={{ animationDelay: "0.1s" }}>
-          {heardHangings.map((h) => (
-            <div
-              key={h.art.id}
-              className="flex items-center gap-3.5 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3"
+    <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
+      <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]">
+        <div className="settle space-y-6">
+          {/* ── Top Header ── */}
+          <header className="flex items-center gap-2 pt-1">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#1e295d"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0"
+              aria-hidden="true"
             >
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-400">
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-white/90">{h.art.title}</p>
-                <p className="text-xs text-white/45">{h.art.artist}</p>
-              </div>
-            </div>
-          ))}
+              <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+              <circle cx="12" cy="10" r="3" />
+            </svg>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#1e295d]">
+              ROOM {nextRoomNumber} · {nextRoomName}
+            </p>
+          </header>
+
+          {/* ── Summary Card ── */}
+          <section className="rounded-2xl bg-[#f4f2ec] p-6 shadow-xs">
+            <h1 className="text-2xl font-extrabold text-gray-950 leading-tight">
+              {heardHangings.length === 3 ? "Three" : heardHangings.length} heard in Room {currentRoomNumber}.
+            </h1>
+            <p className="mt-4 text-base font-normal leading-relaxed text-gray-800">
+              Walk on. I will start again when you are properly in the next room, and I will not
+              repeat myself.
+            </p>
+          </section>
+
+          {/* ── Checklist ── */}
+          <section className="space-y-4 pt-2">
+            {heardHangings.map((h) => {
+              const label = pickedDescriptions?.get(h.art.id)?.label ?? h.art.title;
+              return (
+                <div key={h.art.id} className="flex items-center gap-3.5">
+                  {/* Dark Navy Checked Circle */}
+                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#1e295d] text-white">
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="3.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                  </span>
+
+                  {/* Label */}
+                  <p className="text-base font-medium text-gray-900 leading-snug">
+                    {label}
+                  </p>
+                </div>
+              );
+            })}
+          </section>
         </div>
 
-        {/* ── Footer Actions ── */}
-        <div className="mt-auto flex flex-col gap-3 pt-8">
+        {/* ── Bottom Actions ── */}
+        <div className="settle flex flex-col gap-3 pt-8 pb-1">
           <button
             type="button"
             onClick={onContinue}
-            className="h-12 w-full rounded-full bg-white text-sm font-semibold text-[#1a1a2e] transition hover:bg-white/90 active:scale-[0.98]"
+            className="w-full rounded-full bg-[#1e295d] py-4 text-center text-base font-semibold text-white shadow-sm hover:bg-[#151c42] active:scale-[0.98] transition"
           >
             Walk into Room {nextRoomNumber}
           </button>
+
           <button
             type="button"
             onClick={onPause}
-            className="h-12 w-full rounded-full border border-white/20 bg-transparent text-sm font-semibold text-white transition hover:bg-white/10 active:scale-[0.98]"
+            className="w-full rounded-full border-2 border-gray-200 py-3.5 text-center text-base font-semibold text-gray-700 hover:border-gray-300 hover:bg-gray-50 active:scale-[0.98] transition"
           >
             Pause for now
           </button>

@@ -1,6 +1,5 @@
-// "Then it is just the talking" — artwork view focusing on the conversation rather than a large picture.
-// One opening line, three ways deeper ("WANT TO GO FURTHER?"), and stop/speak/type controls at the bottom.
-
+// Step 5: "Then it is just the talking"
+// Exactly matching Sheet 2, Phone 5.
 import { useState } from "react";
 import type { Artwork } from "@/lib/artworks";
 import { useVoiceInput } from "@/hooks/use-voice-input";
@@ -16,26 +15,13 @@ export type ArtworkDetailViewProps = {
   onSend: (text: string) => void;
   onStop: () => void;
   voiceEnabled: boolean;
+  onInspectImage?: () => void;
   live?: {
     micOn: boolean;
     userSpeaking: boolean;
     toggleMic: () => void;
   };
 };
-
-function AudioWaveBars() {
-  return (
-    <span className="flex h-3.5 items-center gap-[3px]" aria-hidden="true">
-      {[0, 1, 2, 3, 4].map((i) => (
-        <span
-          key={i}
-          className="wave-bar h-full w-[2.5px] rounded-full bg-white/80"
-          style={{ animationDelay: `${i * 0.12}s` }}
-        />
-      ))}
-    </span>
-  );
-}
 
 export function ArtworkDetailView({
   artwork,
@@ -47,6 +33,7 @@ export function ArtworkDetailView({
   onSend,
   onStop,
   voiceEnabled,
+  onInspectImage,
   live,
 }: ArtworkDetailViewProps) {
   const [draft, setDraft] = useState("");
@@ -86,7 +73,6 @@ export function ArtworkDetailView({
     void voice.start();
   };
 
-  // Provide contextual fallbacks if suggestions are empty
   const defaultQuestions = [
     "Why was it painted at all?",
     "What did that colour cost then?",
@@ -94,120 +80,23 @@ export function ArtworkDetailView({
   ];
   const activeQuestions = suggestions.length > 0 ? suggestions.slice(0, 3) : defaultQuestions;
 
-  // Opening line display: caption if present, otherwise artwork summary
+  // One opening line about the work
   const displayLine =
     caption.trim() ||
     artwork.description.split("\n")[0] ||
-    ` Johannes Vermeer painted this work around 1665. Notice the play of light against shadow.`;
+    "A young woman turns over her shoulder and meets your gaze. Notice how the light on the lips and eyes echoes the earring's gleam.";
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-[#1a1a2e] text-white">
-      {/* ── Top Bar ── */}
-      <header className="settle flex items-start gap-4 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Back to room"
-          className="mt-1 grid size-9 shrink-0 place-items-center rounded-full border border-white/10 text-white/70 transition hover:bg-white/10 hover:text-white"
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </button>
-
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate font-display text-2xl font-bold leading-tight text-white">
-            {artwork.title}
-          </h1>
-          <p className="mt-0.5 text-sm font-medium text-white/50">
-            {artwork.artist} · {artwork.year}
-          </p>
-        </div>
-      </header>
-
-      {/* ── Scrollable Content Area ── */}
-      <div className="flex flex-1 flex-col overflow-y-auto px-5 pb-6">
-        {/* Opening line with waveform */}
-        <section className="settle mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.04] p-5">
-          <div className="mb-3 flex items-center gap-2">
-            {speaking && <AudioWaveBars />}
-            <span className="eyebrow text-white/50">
-              {speaking ? "Talking now" : thinking ? "Thinking…" : "Guide"}
-            </span>
-          </div>
-          <p className="font-display text-lg leading-relaxed text-white/90">{displayLine}</p>
-        </section>
-
-        {/* WANT TO GO FURTHER? */}
-        <section className="settle mt-8 flex-1" style={{ animationDelay: "0.1s" }}>
-          <span className="eyebrow block text-white/45">Want to go further?</span>
-          <div className="mt-3 flex flex-col gap-2.5">
-            {activeQuestions.map((q, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => handleSend(q)}
-                className="rounded-full border border-white/15 bg-white/[0.03] px-5 py-3.5 text-left text-[15px] font-medium text-white/90 transition hover:border-white/30 hover:bg-white/10 active:scale-[0.98]"
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      {/* ── Bottom Input Bar ── */}
-      <footer className="settle border-t border-white/10 bg-[#141424] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        {hint && <p className="mb-2 text-center text-xs text-white/70">{hint}</p>}
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSend(draft);
-          }}
-          className="flex items-center gap-2"
-        >
-          {/* Stop / Interrupt button */}
-          {speaking && (
+    <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
+      <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div className="settle space-y-6">
+          {/* ── Top Header ── */}
+          <header className="flex items-center gap-3.5 pt-1">
             <button
               type="button"
-              onClick={onStop}
-              aria-label="Stop guide speaking"
-              className="grid size-11 shrink-0 place-items-center rounded-full bg-white/10 text-white transition hover:bg-white/20 active:scale-95"
-            >
-              <span className="size-3.5 rounded-xs bg-current" aria-hidden="true" />
-            </button>
-          )}
-
-          {/* Mic button */}
-          {voiceEnabled && (
-            <button
-              type="button"
-              onClick={handleMicClick}
-              aria-label={
-                live?.micOn
-                  ? "Mute microphone"
-                  : voice.listening
-                    ? "Stop listening"
-                    : "Speak with guide"
-              }
-              className={`relative grid size-11 shrink-0 place-items-center rounded-full transition ${
-                (live?.userSpeaking && live?.micOn) || voice.listening
-                  ? "bg-primary text-primary-foreground"
-                  : live?.micOn
-                    ? "bg-white text-black"
-                    : "bg-white/10 text-white/80 hover:bg-white/20"
-              }`}
+              onClick={onBack}
+              aria-label="Back to room"
+              className="grid size-10 shrink-0 place-items-center rounded-full bg-gray-100 text-gray-700 transition hover:bg-gray-200 active:scale-95"
             >
               <svg
                 width="20"
@@ -215,51 +104,179 @@ export function ArtworkDetailView({
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth="2.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <rect x="9" y="2" width="6" height="12" rx="3" />
-                <path d="M5 10a7 7 0 0 0 14 0" />
-                <path d="M12 19v3" />
-                {live && !live.micOn && <path d="M3 3l18 18" />}
+                <path d="M15 18l-6-6 6-6" />
               </svg>
             </button>
-          )}
 
-          {/* Text Input */}
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Type instead…"
-            aria-label="Ask your guide"
-            className="h-11 min-w-0 flex-1 rounded-full border border-white/15 bg-white/5 px-4 text-sm text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none"
-          />
-
-          {draft.trim() && (
+            {/* Thumbnail */}
             <button
-              type="submit"
-              aria-label="Send question"
-              className="grid size-11 shrink-0 place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/25 active:scale-95"
+              type="button"
+              onClick={onInspectImage}
+              title="Inspect artwork image"
+              className="group relative size-11 shrink-0 overflow-hidden rounded-xl bg-gray-100 border border-gray-200 hover:ring-2 hover:ring-[#1e295d]"
             >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M5 12h14M13 6l6 6-6 6" />
-              </svg>
+              <img
+                src={artwork.image}
+                alt={artwork.title}
+                className="h-full w-full object-cover transition group-hover:scale-105"
+              />
             </button>
-          )}
-        </form>
-      </footer>
+
+            {/* Title & Artist */}
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-lg font-bold text-gray-950 leading-tight">
+                {artwork.title}
+              </h1>
+              <p className="truncate text-sm text-gray-500 font-medium">
+                {artwork.artist} · {artwork.year}
+              </p>
+            </div>
+          </header>
+
+          {/* ── Speech Card ── */}
+          <section className="rounded-2xl bg-[#f4f2ec] p-5 shadow-xs">
+            {/* Dark Navy Mini-Waveform */}
+            <div className="flex h-4 items-center gap-1" aria-hidden="true">
+              {[12, 18, 22, 16, 10].map((h, i) => (
+                <span
+                  key={i}
+                  className="w-[2.5px] rounded-full bg-[#1e295d] transition-all"
+                  style={{
+                    height: `${h}px`,
+                    animation: speaking
+                      ? `wave 1s ease-in-out ${(i * 0.12).toFixed(2)}s infinite alternate`
+                      : "none",
+                  }}
+                />
+              ))}
+            </div>
+
+            <p className="mt-3 text-lg font-medium leading-relaxed text-gray-900">
+              {displayLine}
+            </p>
+          </section>
+
+          {/* ── WANT TO GO FURTHER? ── */}
+          <section className="space-y-3 pt-1">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-gray-700">
+              WANT TO GO FURTHER?
+            </h2>
+
+            <div className="flex flex-col gap-3">
+              {activeQuestions.map((q, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleSend(q)}
+                  className="w-full rounded-full border-2 border-[#1e295d] bg-white py-3.5 px-6 text-left text-[15px] font-semibold text-[#1e295d] transition hover:bg-blue-50/30 active:scale-[0.98]"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* ── Bottom Input Bar ── */}
+        <footer className="settle border-t border-gray-100 pt-3 pb-1">
+          {hint && <p className="mb-2 text-center text-xs text-gray-500">{hint}</p>}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSend(draft);
+            }}
+            className="flex items-center gap-2.5"
+          >
+            {/* Stop button (circle with small square inside) */}
+            <button
+              type="button"
+              onClick={onStop}
+              aria-label="Stop speaking"
+              title="Stop speaking"
+              className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-gray-300 bg-white text-gray-900 transition hover:bg-gray-50 active:scale-95"
+            >
+              <span className="size-3.5 rounded-xs bg-gray-900" aria-hidden="true" />
+            </button>
+
+            {/* Mic button (circle with mic icon inside) */}
+            {voiceEnabled && (
+              <button
+                type="button"
+                onClick={handleMicClick}
+                aria-label={
+                  live?.micOn
+                    ? "Mute microphone"
+                    : voice.listening
+                      ? "Stop listening"
+                      : "Speak"
+                }
+                title={live?.micOn ? "Mute mic" : "Unmute mic"}
+                className={`relative grid size-12 shrink-0 place-items-center rounded-full border-2 transition active:scale-95 ${
+                  (live?.userSpeaking && live?.micOn) || voice.listening
+                    ? "border-[#1e295d] bg-[#1e295d] text-white"
+                    : live?.micOn
+                      ? "border-[#1e295d] bg-white text-[#1e295d]"
+                      : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                }`}
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="9" y="2" width="6" height="12" rx="3" />
+                  <path d="M5 10a7 7 0 0 0 14 0" />
+                  <path d="M12 19v3" />
+                  {live && !live.micOn && <path d="M3 3l18 18" />}
+                </svg>
+              </button>
+            )}
+
+            {/* Type instead... input */}
+            <div className="relative min-w-0 flex-1">
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Type instead…"
+                aria-label="Type your question"
+                className="w-full rounded-full border-2 border-gray-200 bg-white py-3 px-5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1e295d] focus:outline-none"
+              />
+              {draft.trim() && (
+                <button
+                  type="submit"
+                  aria-label="Send question"
+                  className="absolute right-2 top-1.5 grid size-8 place-items-center rounded-full bg-[#1e295d] text-white hover:bg-[#151c42]"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M5 12h14M13 6l6 6-6 6" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          </form>
+        </footer>
+      </div>
     </div>
   );
 }
