@@ -1,6 +1,8 @@
 // The real room for position tracking: a floor plan in metres. Shared data only.
 // Axes: x runs across the room (0 = left wall), y runs along it (0 = the start end), so a visitor
 // on the start spot facing the far wall looks along +y. Bearings are clockwise from +y.
+// The room the page starts with is in src/config/room.ts.
+import { ROOM } from "../../config/room.ts";
 
 export type Vec = { x: number; y: number };
 export type RoomArtwork = { id: string; name: string; x: number; y: number; audio?: string };
@@ -11,10 +13,15 @@ export type RoomPlan = {
   viewingDistance: number; // metres from the wall where a visitor stands to look at a work
   artworks: RoomArtwork[];
 };
+// What a person writes: ids come from the names, viewingDistance defaults to 0.5.
+export type RoomConfig = Omit<RoomPlan, "artworks" | "viewingDistance"> & {
+  viewingDistance?: number;
+  artworks: (Omit<RoomArtwork, "id"> & { id?: string })[];
+};
 
-// A 3 x 5 m room. The start spot is in the middle of one short end; the side works hang far
-// enough forward to be at least ~40° apart as seen from the start spot.
-export const DEFAULT_ROOM: RoomPlan = {
+// An example 3 x 5 m room (used by the tests). The start spot is in the middle of one short end;
+// the side works hang far enough forward to be at least ~40° apart as seen from the start spot.
+export const SAMPLE_ROOM: RoomPlan = {
   width: 3,
   length: 5,
   start: { x: 1.5, y: 0 },
@@ -43,7 +50,7 @@ export function parseRoom(text: string): RoomPlan {
     if (!a || typeof a.name !== "string" || !num(a.x) || !num(a.y))
       throw new Error(`artwork ${i + 1} needs a name, x and y`);
     return {
-      id: typeof a.id === "string" && a.id ? a.id : `artwork-${i + 1}`,
+      id: typeof a.id === "string" && a.id ? a.id : slug(a.name) || `artwork-${i + 1}`,
       name: a.name,
       x: a.x,
       y: a.y,
@@ -54,10 +61,22 @@ export function parseRoom(text: string): RoomPlan {
     width: raw.width,
     length: raw.length,
     start: { x: raw.start.x, y: raw.start.y },
-    viewingDistance: raw.viewingDistance ?? DEFAULT_ROOM.viewingDistance,
+    viewingDistance: raw.viewingDistance ?? 0.5,
     artworks,
   };
 }
+
+// "Girl with a Pearl Earring" -> "girl-with-a-pearl-earring"
+export const slug = (name: string) =>
+  name
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+// The room from src/config/room.ts, checked like any other room plan.
+export const DEFAULT_ROOM: RoomPlan = parseRoom(JSON.stringify(ROOM));
 
 // Where a visitor stands to look at a work: viewingDistance out from the wall it hangs on (or,
 // for a work standing inside the room, the work itself).
@@ -68,7 +87,7 @@ export function viewingSpot(room: RoomPlan, a: Vec): Vec {
   if (a.x >= room.width - near) return { x: a.x - d, y: a.y };
   if (a.y >= room.length - near) return { x: a.x, y: a.y - d };
   if (a.y <= near) return { x: a.x, y: a.y + d };
-  return { ...a };
+  return { x: a.x, y: a.y };
 }
 
 // Direction from one point to another, in degrees clockwise from +y (0..360).

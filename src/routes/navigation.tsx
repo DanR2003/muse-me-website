@@ -1,5 +1,6 @@
-// Real-life navigation, step 1: track where the visitor is in a real room from the phone's motion
-// sensors (pedestrian dead reckoning). The AI guide is not involved yet.
+// Real-life navigation: track where the visitor is in a real room from the phone's motion sensors
+// (pedestrian dead reckoning). Tour mode shows where the guide sends them next and detects
+// arrival; calibration mode measures the room. The AI guide is not involved yet.
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,12 +14,22 @@ import {
 import { CalibrationRecorder } from "@/lib/navigation/calibration";
 import {
   DeadReckoning,
-  DEFAULT_SETTINGS,
+  DEFAULT_SETTINGS as DEFAULT_PDR_SETTINGS,
   type PdrSettings,
   type TrackState,
 } from "@/lib/navigation/pdr";
+import {
+  DEFAULT_TOUR_SETTINGS,
+  Tour,
+  type TourEvent,
+  type TourSettings,
+} from "@/lib/navigation/tour";
 import { requestSensors, subscribeSensors, type SensorStatus } from "@/lib/navigation/sensors";
 import { downloadFile, NavigationLog, stamp } from "@/lib/navigation/log";
+
+type Settings = PdrSettings & TourSettings;
+const DEFAULT_SETTINGS: Settings = { ...DEFAULT_PDR_SETTINGS, ...DEFAULT_TOUR_SETTINGS };
+type Mode = "tour" | "calibrate";
 
 export const Route = createFileRoute("/navigation")({
   head: () => ({ meta: [{ title: "Real-life navigation — Whisper" }] }),
@@ -36,7 +47,7 @@ function loadRoom(): RoomPlan {
     return DEFAULT_ROOM;
   }
 }
-function loadSettings(): PdrSettings {
+function loadSettings(): Settings {
   try {
     return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") };
   } catch {
@@ -59,10 +70,14 @@ const STATE_TEXT: Record<TrackState, string> = {
 
 function Navigation() {
   const [room, setRoom] = useState<RoomPlan>(DEFAULT_ROOM);
-  const [settings, setSettings] = useState<PdrSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const tracker = useRef<DeadReckoning | null>(null);
   const log = useRef(new NavigationLog());
   const calibration = useRef(new CalibrationRecorder());
+  const tour = useRef(new Tour(DEFAULT_ROOM));
+  const [mode, setMode] = useState<Mode>("tour");
+  const modeRef = useRef<Mode>("tour");
+  modeRef.current = mode;
   const [status, setStatus] = useState<SensorStatus>("idle");
   const [simulating, setSimulating] = useState(false);
   const [, setFrame] = useState(0); // redraws the readouts ~10 times a second
@@ -74,16 +89,25 @@ function Navigation() {
     setRoom(r);
     setSettings(s);
     tracker.current = new DeadReckoning(r, s);
-  }, []);
-
-  useEffect(() => {
-    const id = setInterval(() => setFrame((f) => f + 1), 100);
-    return () => clearInterval(id);
+    tour.current = new Tour(r, s);
   }, []);
 
   const record = useCallback((event: string, time = performance.now()) => {
     if (tracker.current) log.current.add(time, event, tracker.current);
   }, []);
+
+  // ~10 times a second: approaching / arrived (in tour mode), then redraw.
+  useEffect(() => {
+    const id = setInterval(() => {
+      const t = tracker.current;
+      if (t && modeRef.current === "tour") {
+        const time = performance.now();
+        for (const e of tour.current.update(time, t)) record(eventName(e), time);
+      }
+      setFrame((f) => f + 1);
+    }, 100);
+    return () => clearInterval(id);
+  }, [record]);
   const onStep = useCallback(
     (time = performance.now()) => {
       record("step", time);
@@ -120,7 +144,17 @@ function Navigation() {
     if (reference === undefined) t.start();
     else t.start(reference);
     calibration.current.begin(performance.now(), room);
+    tour.current.reset();
     record(event);
+  };
+
+  // Tour mode's manual override: "I'm here right now" on the start spot or at an artwork.
+  const imHere = (place: string) => {
+    const t = tracker.current;
+    if (!t) return;
+    const time = performance.now();
+    const e = tour.current.imHere(time, t, place);
+    if (e) record(eventName(e), time);
   };
 
   const start = async () => {
@@ -170,9 +204,10 @@ function Navigation() {
     record("calibration_finished");
   };
 
-  const applySettings = (next: PdrSettings) => {
+  const applySettings = (next: Settings) => {
     setSettings(next);
     tracker.current?.configure(next);
+    tour.current.configure(next);
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
     record("settings");
   };
@@ -182,12 +217,14 @@ function Navigation() {
     localStorage.setItem(ROOM_KEY, JSON.stringify(next));
     tracker.current = new DeadReckoning(next, settings);
     calibration.current = new CalibrationRecorder(); // a walk in the old room no longer applies
+    tour.current = new Tour(next, settings);
     record("room");
   };
 
   const t = tracker.current;
   const now = performance.now();
   const targets = t ? [...t.targets()].sort((a, b) => a.distance - b.distance) : [];
+  const touring = mode === "tour";
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -199,11 +236,23 @@ function Navigation() {
         <p className="mt-3 text-sm text-muted-foreground text-pretty">
           Stand on the start spot at the near end of the room and face the far wall. Hold the phone
           in your hand, pointing forward. Tap Start, then walk: your position stays on the start
-          spot until your first step. To measure the room, walk from the start spot to each artwork
-          in turn and back.
+          spot until your first step.
         </p>
 
-        <div className="mt-5 flex gap-2">
+        <div className="mt-4 grid grid-cols-2 gap-1 rounded-full bg-muted p-1 text-sm">
+          {(["tour", "calibrate"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMode(m)}
+              className={`rounded-full py-1.5 ${mode === m ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
+            >
+              {m === "tour" ? "Tour" : "Measure the room"}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-4 flex gap-2">
           <Button onClick={() => void start()} className="h-11 flex-1 rounded-full">
             {status === "granted" ? "Restart from the start spot" : "Start tracking"}
           </Button>
@@ -219,11 +268,22 @@ function Navigation() {
 
         {t && (
           <>
+            {touring && <TourBanner tour={tour.current} tracker={t} now={now} />}
             <RoomMap
               room={room}
               tracker={t}
-              onArtwork={calibration.current.phase === "outward" ? arrive : undefined}
+              tour={touring ? tour.current : undefined}
+              onArtwork={
+                touring ? imHere : calibration.current.phase === "outward" ? arrive : undefined
+              }
+              onStart={touring ? () => imHere("start") : undefined}
             />
+            {touring && (
+              <p className="mt-2 text-xs text-muted-foreground text-pretty">
+                Is the dot in the wrong place? Tap where you are right now: the start ✕ or an
+                artwork.
+              </p>
+            )}
             <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <Readout label="State" value={STATE_TEXT[t.state(now)]} wide />
               <Readout
@@ -248,48 +308,57 @@ function Navigation() {
               />
             </div>
 
-            <h2 className="mt-6 text-sm font-medium">Artworks</h2>
-            {calibration.current.phase === "outward" && (
-              <p className="mt-1 text-xs text-muted-foreground text-pretty">
-                Calibration: walk to an artwork, stand in front of it, and tap "I'm here" next to
-                it.
-              </p>
-            )}
-            <ul className="mt-2 divide-y rounded-md border text-sm">
-              {targets.map((a) => (
-                <li key={a.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <span className="min-w-0">
-                    <span className="block truncate">
-                      {a.name} <span className="text-muted-foreground">({side(room, a.id)})</span>
-                    </span>
-                    <span className="block tabular-nums text-xs text-muted-foreground">
-                      {a.distance.toFixed(1)} m · {direction(a.off)}
-                    </span>
-                  </span>
-                  {calibration.current.phase === "outward" && (
-                    <Button size="sm" variant="outline" onClick={() => arrive(a.id)}>
-                      I'm here
+            {touring ? (
+              <TourList tour={tour.current} tracker={t} room={room} onHere={imHere} />
+            ) : (
+              <>
+                <RoomPanel room={room} onChange={applyRoom} open />
+                <h2 className="mt-6 text-sm font-medium">Artworks</h2>
+                {calibration.current.phase === "outward" && (
+                  <p className="mt-1 text-xs text-muted-foreground text-pretty">
+                    Calibration: walk to an artwork, stand in front of it, and tap "I'm here" next
+                    to it.
+                  </p>
+                )}
+                <ul className="mt-2 divide-y rounded-md border text-sm">
+                  {targets.map((a) => (
+                    <li key={a.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <span className="min-w-0">
+                        <span className="block truncate">
+                          {a.name}{" "}
+                          <span className="text-muted-foreground">({side(room, a.id)})</span>
+                        </span>
+                        <span className="block tabular-nums text-xs text-muted-foreground">
+                          {a.distance.toFixed(1)} m · {direction(a.off)}
+                        </span>
+                      </span>
+                      {calibration.current.phase === "outward" && (
+                        <Button size="sm" variant="outline" onClick={() => arrive(a.id)}>
+                          I'm here
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {calibration.current.phase === "returning" && (
+                  <div className="mt-3 rounded-md bg-muted p-3 text-sm">
+                    <p className="text-pretty">
+                      Saved. Now walk back to the start spot (no need to face the far wall), then
+                      tap:
+                    </p>
+                    <Button className="mt-2 w-full" onClick={backAtStart}>
+                      I'm back at the start
                     </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {calibration.current.phase === "returning" && (
-              <div className="mt-3 rounded-md bg-muted p-3 text-sm">
-                <p className="text-pretty">
-                  Saved. Now walk back to the start spot (no need to face the far wall), then tap:
-                </p>
-                <Button className="mt-2 w-full" onClick={backAtStart}>
-                  I'm back at the start
-                </Button>
-              </div>
-            )}
-            {calibration.current.active && (
-              <CalibrationPanel
-                recorder={calibration.current}
-                onFinish={finish}
-                onUseMeasured={useMeasured}
-              />
+                  </div>
+                )}
+                {calibration.current.active && (
+                  <CalibrationPanel
+                    recorder={calibration.current}
+                    onFinish={finish}
+                    onUseMeasured={useMeasured}
+                  />
+                )}
+              </>
             )}
 
             <StepMeter level={t.stepLevel} settings={settings} />
@@ -307,7 +376,7 @@ function Navigation() {
             )}
 
             <SettingsPanel settings={settings} onChange={applySettings} />
-            <RoomPanel room={room} onChange={applyRoom} />
+            {touring && <RoomPanel room={room} onChange={applyRoom} />}
 
             <div className="mt-6 flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{log.current.size} log rows</span>
@@ -343,6 +412,137 @@ function direction(off: number) {
   return d <= 10 ? "ahead" : `${d}° ${off > 0 ? "right" : "left"}`;
 }
 
+// A tour event as a CSV log entry, e.g. "manual_arrived:girl-with-a-pearl-earring off=0.82".
+const eventName = (e: TourEvent) =>
+  `${e.manual ? "manual_" : ""}${e.type}:${e.id} off=${e.offBy.toFixed(2)}`;
+
+// Where the guide sends the visitor next, and how far it is.
+function TourBanner({ tour, tracker, now }: { tour: Tour; tracker: DeadReckoning; now: number }) {
+  const target = tour.target;
+  const s = tour.status;
+  const at = s.kind === "arrived" ? byId(tour, s.id) : null;
+  const dwell = tour.dwellingAt ? tour.dwellProgress(now) : 0;
+  let title: string;
+  let detail = "";
+  if (at) {
+    title = `You're at ${at.name}`;
+    detail = target ? `Next: ${target.name}` : "That was the last artwork.";
+  } else if (!target) {
+    title = "Tour complete";
+    detail = "You have visited every artwork.";
+  } else {
+    const to = tour.toward(tracker, target);
+    title = `Go to ${target.name}`;
+    detail = `${to.distance.toFixed(1)} m${to.off === null ? "" : ` · ${direction(to.off)}`}`;
+    if (s.kind === "approaching" && s.id !== target.id)
+      detail += ` · you're near ${byId(tour, s.id).name}`;
+  }
+  return (
+    <div
+      className={`mt-5 rounded-md p-3 ${at ? "bg-primary text-primary-foreground" : "bg-muted"}`}
+    >
+      <div className="font-medium">{title}</div>
+      <div className="mt-0.5 text-sm tabular-nums opacity-80">{detail}</div>
+      {dwell > 0 && (
+        <div className="mt-2">
+          <div className="text-xs opacity-80">Stand still…</div>
+          <div className="mt-1 h-1.5 rounded bg-background/60">
+            <div className="h-1.5 rounded bg-primary" style={{ width: `${dwell * 100}%` }} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const byId = (tour: Tour, id: string) => {
+  const a = tour.room.artworks.find((w) => w.id === id);
+  if (!a) throw new Error(`unknown artwork ${id}`);
+  return a;
+};
+
+const EVENT_TEXT: Record<TourEvent["type"], string> = {
+  approaching: "Approaching",
+  arrived: "Arrived at",
+  left: "Left",
+  at_start: "Back at",
+};
+
+// The artworks in tour order with "I'm here" buttons, and what happened so far.
+function TourList({
+  tour,
+  tracker,
+  room,
+  onHere,
+}: {
+  tour: Tour;
+  tracker: DeadReckoning;
+  room: RoomPlan;
+  onHere: (place: string) => void;
+}) {
+  const target = tour.target;
+  const name = (id: string) =>
+    id === "start" ? "the start spot" : (room.artworks.find((a) => a.id === id)?.name ?? id);
+  const first = tour.history[0]?.time ?? 0;
+  return (
+    <>
+      <h2 className="mt-6 text-sm font-medium">Where are you?</h2>
+      <ul className="mt-2 divide-y rounded-md border text-sm">
+        {room.artworks.map((a) => {
+          const to = tour.toward(tracker, a);
+          const s = tour.status;
+          const here = s.kind !== "free" && s.id === a.id ? s.kind : null;
+          return (
+            <li key={a.id} className="flex items-center justify-between gap-3 px-3 py-2">
+              <span className="min-w-0">
+                <span className="block truncate">
+                  {tour.visited.has(a.id) && "✓ "}
+                  {a.name}
+                  {target?.id === a.id && (
+                    <span className="ml-1.5 rounded bg-primary px-1.5 py-0.5 text-[10px] font-medium uppercase text-primary-foreground">
+                      next
+                    </span>
+                  )}
+                </span>
+                <span className="block tabular-nums text-xs text-muted-foreground">
+                  {here === "arrived"
+                    ? "you're here"
+                    : `${to.distance.toFixed(1)} m${to.off === null ? "" : ` · ${direction(to.off)}`}${here === "approaching" ? " · approaching" : ""}`}
+                </span>
+              </span>
+              <Button size="sm" variant="outline" onClick={() => onHere(a.id)}>
+                I'm here
+              </Button>
+            </li>
+          );
+        })}
+        <li className="flex items-center justify-between gap-3 px-3 py-2">
+          <span className="text-muted-foreground">Start spot</span>
+          <Button size="sm" variant="outline" onClick={() => onHere("start")}>
+            I'm here
+          </Button>
+        </li>
+      </ul>
+      {tour.history.length > 0 && (
+        <ol className="mt-3 space-y-0.5 text-xs tabular-nums text-muted-foreground">
+          {tour.history
+            .slice(-6)
+            .reverse()
+            .map((e, i) => (
+              <li key={`${e.time}-${i}`}>
+                {((e.time - first) / 1000).toFixed(1)} s · {EVENT_TEXT[e.type]} {name(e.id)}
+                {e.manual && ` (tapped; the dot was ${e.offBy.toFixed(1)} m off)`}
+                {!e.manual &&
+                  e.type === "arrived" &&
+                  ` (the dot moved ${e.offBy.toFixed(1)} m onto it)`}
+              </li>
+            ))}
+        </ol>
+      )}
+    </>
+  );
+}
+
 function Readout({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
   return (
     <div className={wide ? "col-span-2" : ""}>
@@ -356,12 +556,18 @@ function Readout({ label, value, wide }: { label: string; value: string; wide?: 
 function RoomMap({
   room,
   tracker,
+  tour,
   onArtwork,
+  onStart,
 }: {
   room: RoomPlan;
   tracker: DeadReckoning;
+  tour?: Tour | undefined; // tour mode: zones, the next artwork, what's visited
   onArtwork?: ((id: string) => void) | undefined;
+  onStart?: (() => void) | undefined;
 }) {
+  const zones = tour?.currentSettings;
+  const status = tour?.status;
   const pad = 0.6;
   const w = room.width + pad * 2;
   const h = room.length + pad * 2;
@@ -396,7 +602,22 @@ function RoomMap({
         strokeWidth={0.04}
       />
       {/* The start spot, as taped on the floor. */}
-      <g stroke="currentColor" strokeWidth={0.04} opacity={0.6}>
+      <g
+        stroke="currentColor"
+        strokeWidth={0.04}
+        opacity={0.6}
+        onClick={onStart}
+        className={onStart ? "cursor-pointer" : undefined}
+      >
+        {onStart && (
+          <circle
+            cx={sx(room.start.x)}
+            cy={sy(room.start.y)}
+            r={0.4}
+            fill="transparent"
+            stroke="none"
+          />
+        )}
         <line
           x1={sx(room.start.x) - 0.15}
           x2={sx(room.start.x) + 0.15}
@@ -414,12 +635,38 @@ function RoomMap({
         const spot = viewingSpot(room, a);
         const left = a.x <= 0.05;
         const right = a.x >= room.width - 0.05;
+        const isTarget = tour?.target?.id === a.id;
+        const here = status && status.kind !== "free" && status.id === a.id ? status.kind : null;
         return (
           <g
             key={a.id}
             onClick={onArtwork ? () => onArtwork(a.id) : undefined}
             className={onArtwork ? "cursor-pointer" : undefined}
           >
+            {onArtwork && <circle cx={sx(spot.x)} cy={sy(spot.y)} r={0.45} fill="transparent" />}
+            {/* Tour zones: approaching (outer) and arrived (inner). */}
+            {zones && (
+              <>
+                <circle
+                  cx={sx(spot.x)}
+                  cy={sy(spot.y)}
+                  r={zones.approachRadius}
+                  className={isTarget ? "stroke-primary" : "stroke-current"}
+                  fill="none"
+                  strokeWidth={here === "approaching" ? 0.05 : 0.02}
+                  strokeDasharray="0.08 0.08"
+                  opacity={isTarget || here ? 0.8 : 0.25}
+                />
+                <circle
+                  cx={sx(spot.x)}
+                  cy={sy(spot.y)}
+                  r={zones.arriveRadius}
+                  className={`${isTarget ? "stroke-primary" : "stroke-current"} ${here === "arrived" ? "fill-primary/25" : "fill-none"}`}
+                  strokeWidth={isTarget ? 0.04 : 0.02}
+                  opacity={isTarget || here ? 1 : 0.35}
+                />
+              </>
+            )}
             {/* Where the visitor stands to look at it. */}
             <circle
               cx={sx(spot.x)}
@@ -443,9 +690,10 @@ function RoomMap({
               y={sy(a.y) + (left || right ? 0.45 : 0.62)}
               textAnchor={left ? "start" : right ? "end" : "middle"}
               fontSize={0.2}
-              className="fill-foreground"
+              fontWeight={isTarget ? 700 : 400}
+              className={isTarget ? "fill-primary" : "fill-foreground"}
             >
-              {a.name}
+              {tour?.visited.has(a.id) ? `✓ ${a.name}` : a.name}
             </text>
           </g>
         );
@@ -638,7 +886,7 @@ function Simulator({
   );
 }
 
-const SETTING_FIELDS: { key: keyof PdrSettings; label: string; step: number }[] = [
+const SETTING_FIELDS: { key: keyof Settings; label: string; step: number }[] = [
   { key: "stepLength", label: "Step length (m)", step: 0.05 },
   { key: "stepThreshold", label: "Step peak (m/s²)", step: 0.1 },
   { key: "stepReset", label: "Step reset (m/s²)", step: 0.1 },
@@ -647,14 +895,19 @@ const SETTING_FIELDS: { key: keyof PdrSettings; label: string; step: number }[] 
   { key: "walkingTimeout", label: "Standing still after (ms)", step: 100 },
   { key: "maxTurnRate", label: "Turning above (°/s)", step: 10 },
   { key: "turnHold", label: "Ignore steps after a turn (ms)", step: 50 },
+  { key: "approachRadius", label: "Approaching within (m)", step: 0.1 },
+  { key: "approachExit", label: "…until further than (m)", step: 0.1 },
+  { key: "arriveRadius", label: "Arrived within (m)", step: 0.1 },
+  { key: "arriveExit", label: "…until further than (m)", step: 0.1 },
+  { key: "arriveDwell", label: "Standing still to arrive (ms)", step: 100 },
 ];
 
 function SettingsPanel({
   settings,
   onChange,
 }: {
-  settings: PdrSettings;
-  onChange: (s: PdrSettings) => void;
+  settings: Settings;
+  onChange: (s: Settings) => void;
 }) {
   return (
     <details className="mt-4 rounded-md border p-3 text-sm">
@@ -688,42 +941,216 @@ function SettingsPanel({
   );
 }
 
-function RoomPanel({ room, onChange }: { room: RoomPlan; onChange: (r: RoomPlan) => void }) {
+// The room as a form: what's typed stays text until Apply, so half-typed numbers are fine.
+type DraftArtwork = { id: string; name: string; x: string; y: string; audio?: string };
+type Draft = {
+  width: string;
+  length: string;
+  startX: string;
+  startY: string;
+  viewingDistance: string;
+  artworks: DraftArtwork[];
+};
+const toDraft = (r: RoomPlan): Draft => ({
+  width: String(r.width),
+  length: String(r.length),
+  startX: String(r.start.x),
+  startY: String(r.start.y),
+  viewingDistance: String(r.viewingDistance),
+  artworks: r.artworks.map((a) => ({ ...a, x: String(a.x), y: String(a.y) })),
+});
+function fromDraft(d: Draft): RoomPlan {
+  const n = (v: string, what: string) => {
+    const x = Number(v.replace(",", "."));
+    if (v.trim() === "" || !Number.isFinite(x)) throw new Error(`${what}: enter a number`);
+    return x;
+  };
+  const width = n(d.width, "Width");
+  const length = n(d.length, "Length");
+  const inside = (x: number, y: number, what: string) => {
+    if (x < 0 || x > width || y < 0 || y > length)
+      throw new Error(`${what} is outside the room (x 0–${width}, y 0–${length})`);
+  };
+  const start = { x: n(d.startX, "Start x"), y: n(d.startY, "Start y") };
+  inside(start.x, start.y, "The start spot");
+  const artworks = d.artworks.map((a, i) => {
+    const label = a.name.trim() || `Artwork ${i + 1}`;
+    if (!a.name.trim()) throw new Error(`${label} needs a name`);
+    const x = n(a.x, `${label} x`);
+    const y = n(a.y, `${label} y`);
+    inside(x, y, label);
+    return { ...(a.id ? { id: a.id } : {}), name: a.name.trim(), x, y, audio: a.audio };
+  });
+  const plan = {
+    width,
+    length,
+    start,
+    viewingDistance: n(d.viewingDistance, "Viewing distance"),
+    artworks,
+  };
+  return parseRoom(JSON.stringify(plan)); // the same checks as everywhere else, and the ids
+}
+
+function RoomPanel({
+  room,
+  onChange,
+  open,
+}: {
+  room: RoomPlan;
+  onChange: (r: RoomPlan) => void;
+  open?: boolean;
+}) {
+  const [draft, setDraft] = useState(() => toDraft(room));
   const [text, setText] = useState(() => JSON.stringify(room, null, 2));
   const [error, setError] = useState("");
-  useEffect(() => setText(JSON.stringify(room, null, 2)), [room]);
+  useEffect(() => {
+    setDraft(toDraft(room));
+    setText(JSON.stringify(room, null, 2));
+  }, [room]);
+  const apply = (make: () => RoomPlan) => {
+    try {
+      onChange(make());
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const setArt = (i: number, patch: Partial<DraftArtwork>) =>
+    setDraft((d) => ({
+      ...d,
+      artworks: d.artworks.map((a, j) => (j === i ? { ...a, ...patch } : a)),
+    }));
+  const changed = JSON.stringify(draft) !== JSON.stringify(toDraft(room));
+
   return (
-    <details className="mt-4 rounded-md border p-3 text-sm">
-      <summary className="cursor-pointer font-medium">Room plan (JSON, metres)</summary>
-      <p className="mt-2 text-xs text-muted-foreground">
-        x runs across the room from the left wall, y along it from the start end.
+    <details className="mt-4 rounded-md border p-3 text-sm" open={open}>
+      <summary className="cursor-pointer font-medium">Room plan</summary>
+      <p className="mt-2 text-xs text-muted-foreground text-pretty">
+        In metres, seen from the start spot looking at the far wall: <b>x</b> is the distance from
+        the left wall, <b>y</b> the distance from the wall behind you at the start. For an artwork,
+        enter where you stand to look at it.
       </p>
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={14}
-        spellCheck={false}
-        className="mt-2 w-full rounded border bg-background p-2 font-mono text-xs"
-      />
-      {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
-      <div className="mt-2 flex gap-2">
-        <Button
-          size="sm"
-          onClick={() => {
-            try {
-              onChange(parseRoom(text));
-              setError("");
-            } catch (e) {
-              setError(e instanceof Error ? e.message : String(e));
-            }
-          }}
-        >
+
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <Field
+          label="Width (left to right wall)"
+          value={draft.width}
+          onChange={(v) => set({ width: v })}
+        />
+        <Field
+          label="Length (start to far wall)"
+          value={draft.length}
+          onChange={(v) => set({ length: v })}
+        />
+        <Field label="Start spot x" value={draft.startX} onChange={(v) => set({ startX: v })} />
+        <Field label="Start spot y" value={draft.startY} onChange={(v) => set({ startY: v })} />
+      </div>
+
+      <div className="mt-4 text-xs font-medium">Artworks</div>
+      <div className="mt-1 space-y-2">
+        {draft.artworks.map((a, i) => (
+          <div key={i} className="rounded border p-2">
+            <div className="flex items-center gap-2">
+              <input
+                value={a.name}
+                placeholder="Name"
+                onChange={(e) => setArt(i, { name: e.target.value, id: "" })}
+                className="min-w-0 flex-1 rounded border bg-background px-2 py-1"
+              />
+              <button
+                type="button"
+                aria-label={`Remove ${a.name || "artwork"}`}
+                onClick={() => set({ artworks: draft.artworks.filter((_, j) => j !== i) })}
+                className="px-2 text-muted-foreground hover:text-foreground"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <Field label="x" value={a.x} onChange={(v) => setArt(i, { x: v })} />
+              <Field label="y" value={a.y} onChange={(v) => setArt(i, { y: v })} />
+            </div>
+          </div>
+        ))}
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        className="mt-2"
+        onClick={() =>
+          set({
+            artworks: [
+              ...draft.artworks,
+              { id: "", name: "", x: draft.startX, y: String(Number(draft.length) / 2 || 1) },
+            ],
+          })
+        }
+      >
+        + Add artwork
+      </Button>
+
+      <details className="mt-3">
+        <summary className="cursor-pointer text-xs text-muted-foreground">More</summary>
+        <div className="mt-2 grid grid-cols-2 gap-3">
+          <Field
+            label="Viewing distance from the wall (0 = positions are where you stand)"
+            value={draft.viewingDistance}
+            onChange={(v) => set({ viewingDistance: v })}
+          />
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">The same room as JSON:</p>
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={12}
+          spellCheck={false}
+          className="mt-1 w-full rounded border bg-background p-2 font-mono text-xs"
+        />
+        <Button size="sm" variant="outline" onClick={() => apply(() => parseRoom(text))}>
+          Apply the JSON
+        </Button>
+      </details>
+
+      {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" disabled={!changed} onClick={() => apply(() => fromDraft(draft))}>
           Apply
         </Button>
-        <Button variant="outline" size="sm" onClick={() => onChange(DEFAULT_ROOM)}>
-          Default 3 × 5 m room
+        {changed && (
+          <Button variant="outline" size="sm" onClick={() => setDraft(toDraft(room))}>
+            Undo changes
+          </Button>
+        )}
+        <Button variant="outline" size="sm" onClick={() => apply(() => DEFAULT_ROOM)}>
+          Use the room from the config file
         </Button>
       </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Applying restarts tracking on the start spot. The room is saved in this browser.
+      </p>
     </details>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <input
+        inputMode="decimal"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 w-full rounded border bg-background px-2 py-1 tabular-nums"
+      />
+    </label>
   );
 }

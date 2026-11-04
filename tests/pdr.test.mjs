@@ -6,7 +6,12 @@ import {
   HeadingFilter,
   StepDetector,
 } from "../src/lib/navigation/pdr.ts";
-import { angleDiff, bearing, DEFAULT_ROOM, parseRoom } from "../src/lib/navigation/room.ts";
+import {
+  angleDiff,
+  bearing,
+  SAMPLE_ROOM as DEFAULT_ROOM,
+  parseRoom,
+} from "../src/lib/navigation/room.ts";
 import { MotionReader } from "../src/lib/navigation/sensors.ts";
 
 // Acceleration (without gravity) at 60 Hz: walking is a ~2 Hz bounce, plus hand jitter.
@@ -41,7 +46,7 @@ test("steps are counted from the walking bounce, and standing still counts none"
 test("bumps while turning the phone are not counted as steps", () => {
   const t = new DeadReckoning(DEFAULT_ROOM);
   t.start(0);
-  // Turning on the spot at 150°/s for 1 s, with jolts as large as steps.
+  // Turning on the spot at 150Â°/s for 1 s, with jolts as large as steps.
   for (const [ms, a] of signal(1, { start: 0 })) t.motion(ms, a, 150);
   assert.equal(t.steps, 0);
   assert.ok(t.ignoredSteps >= 1, "the bumps are counted as ignored");
@@ -84,21 +89,21 @@ test("the heading filter averages directions across north and settles over time"
 
 test("the position stays on the start spot until the first step, then follows the steps", () => {
   const t = new DeadReckoning(DEFAULT_ROOM);
-  // Facing the far wall on the start spot: the compass reads 200°, which becomes "forward".
+  // Facing the far wall on the start spot: the compass reads 200Â°, which becomes "forward".
   for (let ms = 0; ms < 2000; ms += 50) t.compass(ms, 200);
   t.start();
   assert.equal(t.state(2000), "waiting");
   for (const [ms, a] of signal(2, { amplitude: 0, start: 2000 })) t.motion(ms, a);
   assert.deepEqual(t.position, DEFAULT_ROOM.start, "standing still never moves the position");
 
-  // Four steps forward (compass 200°): 2.8 m towards the far wall.
+  // Four steps forward (compass 200Â°): 2.8 m towards the far wall.
   for (let i = 0; i < 4; i++) t.step(4000 + i * 500);
   assert.equal(t.steps, 4);
   assert.ok(Math.abs(t.position.x - 1.5) < 1e-9 && Math.abs(t.position.y - 2.8) < 1e-9);
   assert.equal(t.state(5600), "walking");
   assert.equal(t.state(7000), "standing");
 
-  // Turn right (compass 290° = +90° in the room) and walk 2 steps: x grows by 1.4 m.
+  // Turn right (compass 290Â° = +90Â° in the room) and walk 2 steps: x grows by 1.4 m.
   for (let ms = 7000; ms < 12000; ms += 50) t.compass(ms, 290);
   t.step(12000);
   t.step(12500);
@@ -122,7 +127,7 @@ test("artwork directions are relative to the walking direction", () => {
   assert.ok(byId["a-sunday-on-la-grande-jatte"].off > 40, "the right work is to the right");
 });
 
-test("the default room is 3 x 5 m with works at least 40° apart from the start spot", () => {
+test("the default room is 3 x 5 m with works at least 40Â° apart from the start spot", () => {
   assert.equal(DEFAULT_ROOM.width, 3);
   assert.equal(DEFAULT_ROOM.length, 5);
   const b = DEFAULT_ROOM.artworks
@@ -141,5 +146,5 @@ test("room plans are validated when loaded from JSON", () => {
   const r = parseRoom(
     '{"width": 4, "length": 6, "start": {"x": 2, "y": 0}, "artworks": [{"name": "A", "x": 0, "y": 3, "audio": "/a.mp3"}]}',
   );
-  assert.deepEqual(r.artworks[0], { id: "artwork-1", name: "A", x: 0, y: 3, audio: "/a.mp3" });
+  assert.deepEqual(r.artworks[0], { id: "a", name: "A", x: 0, y: 3, audio: "/a.mp3" });
 });

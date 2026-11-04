@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DeadReckoning, DEFAULT_SETTINGS } from "../src/lib/navigation/pdr.ts";
 import { CalibrationRecorder } from "../src/lib/navigation/calibration.ts";
-import { DEFAULT_ROOM, parseRoom, viewingSpot } from "../src/lib/navigation/room.ts";
+import { SAMPLE_ROOM as DEFAULT_ROOM, parseRoom, viewingSpot } from "../src/lib/navigation/room.ts";
 
 // n simulated steps in a room direction (degrees from forward); the compass reads that direction.
 function walk(tracker, recorder, clock, direction, n) {
@@ -51,7 +51,7 @@ test("a calibration walk measures where each work is, from the start spot and ba
   assert.deepEqual(tracker.position, room.start, "back on the start spot");
   near(tracker.heading, 175, 0.1); // forward from the beginning is kept, not re-taken
 
-  // Left: 4 steps at -40°. Right: 4 steps at +40°.
+  // Left: 4 steps at -40Â°. Right: 4 steps at +40Â°.
   walk(tracker, recorder, clock, -40, 4);
   const left = recorder.arrive((clock.t += 500), girl, tracker);
   near(left.directionDeg, -40, 0.5);
