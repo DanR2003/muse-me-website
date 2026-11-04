@@ -1,5 +1,5 @@
 // @refresh reset — remount on hot reload so changed hook lists never reuse stale hook state.
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { enterPage } from "@/lib/visit-timing";
@@ -103,6 +103,9 @@ function Landing({
             className="h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
           >
             Enter without voice<span aria-hidden="true">→</span>
+          </Button>
+          <Button asChild variant="outline" className="mt-3 h-12 w-full rounded-full">
+            <Link to="/navigation">Real-life navigation</Link>
           </Button>
         </div>
       </section>

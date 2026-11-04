@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MonitorRouteImport } from './routes/monitor'
+import { Route as NavigationRouteImport } from './routes/navigation'
 import { Route as ApiContextRouteImport } from './routes/api/context'
 import { Route as ApiGuideRouteImport } from './routes/api/guide'
 import { Route as ApiMonitorRouteImport } from './routes/api/monitor'
@@ -28,6 +29,11 @@ const IndexRoute = IndexRouteImport.update({
 const MonitorRoute = MonitorRouteImport.update({
   id: '/monitor',
   path: '/monitor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NavigationRoute = NavigationRouteImport.update({
+  id: '/navigation',
+  path: '/navigation',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiContextRoute = ApiContextRouteImport.update({
@@ -74,6 +80,7 @@ const ApiTtsRoute = ApiTtsRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/monitor': typeof MonitorRoute
+  '/navigation': typeof NavigationRoute
   '/api/context': typeof ApiContextRoute
   '/api/guide': typeof ApiGuideRoute
   '/api/monitor': typeof ApiMonitorRoute
@@ -86,6 +93,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/monitor': typeof MonitorRoute
+  '/navigation': typeof NavigationRoute
   '/api/context': typeof ApiContextRoute
   '/api/guide': typeof ApiGuideRoute
   '/api/monitor': typeof ApiMonitorRoute
@@ -99,6 +107,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/monitor': typeof MonitorRoute
+  '/navigation': typeof NavigationRoute
   '/api/context': typeof ApiContextRoute
   '/api/guide': typeof ApiGuideRoute
   '/api/monitor': typeof ApiMonitorRoute
@@ -113,6 +122,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/monitor'
+    | '/navigation'
     | '/api/context'
     | '/api/guide'
     | '/api/monitor'
@@ -125,6 +135,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/monitor'
+    | '/navigation'
     | '/api/context'
     | '/api/guide'
     | '/api/monitor'
@@ -137,6 +148,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/monitor'
+    | '/navigation'
     | '/api/context'
     | '/api/guide'
     | '/api/monitor'
@@ -150,6 +162,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   MonitorRoute: typeof MonitorRoute
+  NavigationRoute: typeof NavigationRoute
   ApiContextRoute: typeof ApiContextRoute
   ApiGuideRoute: typeof ApiGuideRoute
   ApiMonitorRoute: typeof ApiMonitorRoute
@@ -174,6 +187,13 @@ declare module '@tanstack/react-router' {
       path: '/monitor'
       fullPath: '/monitor'
       preLoaderRoute: typeof MonitorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/navigation': {
+      id: '/navigation'
+      path: '/navigation'
+      fullPath: '/navigation'
+      preLoaderRoute: typeof NavigationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/context': {
@@ -238,6 +258,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   MonitorRoute: MonitorRoute,
+  NavigationRoute: NavigationRoute,
   ApiContextRoute: ApiContextRoute,
   ApiGuideRoute: ApiGuideRoute,
   ApiMonitorRoute: ApiMonitorRoute,
