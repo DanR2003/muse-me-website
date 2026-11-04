@@ -392,6 +392,40 @@ function Index() {
           onPause={togglePause}
           onTap={togglePause}
           onExit={() => setStage(activeHanging ? "artwork" : "room")}
+          roomNumber={roomNumber}
+          roomName={roomName}
+          hangings={hangings}
+          activeHanging={activeHanging}
+          onSelectHanging={(hanging) => {
+            handleSelectArtwork(hanging);
+            setStage("earbuds");
+          }}
+          onNextTrack={() => {
+            if (!activeHanging) {
+              handleSelectArtwork(hangings[0]!);
+              setStage("earbuds");
+            } else {
+              const idx = hangings.findIndex((h) => h.art.id === activeHanging.art.id);
+              if (idx >= 0 && idx < hangings.length - 1) {
+                handleSelectArtwork(hangings[idx + 1]!);
+                setStage("earbuds");
+              } else {
+                stopAllSpeech();
+                setStage("summary");
+              }
+            }
+          }}
+          onPrevTrack={() => {
+            if (!activeHanging) return;
+            const idx = hangings.findIndex((h) => h.art.id === activeHanging.art.id);
+            if (idx > 0) {
+              handleSelectArtwork(hangings[idx - 1]!);
+              setStage("earbuds");
+            } else {
+              setActiveHanging(null);
+              speakText("Twenty-six works in here. Three are worth your time. Start on your left.");
+            }
+          }}
         />
       )}
 

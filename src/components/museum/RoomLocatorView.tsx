@@ -194,3 +194,4 @@ export function RoomLocatorView({ onConfirmRoom }: RoomLocatorProps) {
     </div>
   );
 }
+
