@@ -3,6 +3,36 @@ import assert from "node:assert/strict";
 import { DeadReckoning } from "../src/lib/navigation/pdr.ts";
 import { Tour } from "../src/lib/navigation/tour.ts";
 import { DEFAULT_ROOM } from "../src/lib/navigation/room.ts";
+import { roomHangings } from "../src/lib/navigation/guide-room.ts";
+
+test("the room's artworks become the guide's left, centre and right works", () => {
+  const art = (id) => ({
+    id,
+    title: id,
+    artist: "",
+    year: "",
+    medium: "",
+    image: "",
+    description: "",
+  });
+  const catalogue = [
+    art("girl-with-a-pearl-earring"),
+    art("the-fighting-temeraire"),
+    art("a-sunday-on-la-grande-jatte"),
+  ];
+  const { hangings, unknown } = roomHangings(DEFAULT_ROOM, catalogue);
+  assert.deepEqual(Object.fromEntries(hangings.map((h) => [h.art.id, h.wall])), {
+    "girl-with-a-pearl-earring": "left",
+    "the-fighting-temeraire": "center",
+    "a-sunday-on-la-grande-jatte": "right",
+  });
+  assert.deepEqual(unknown, []);
+  const extra = {
+    ...DEFAULT_ROOM,
+    artworks: [...DEFAULT_ROOM.artworks, { id: "x", name: "My poster", x: 1, y: 1 }],
+  };
+  assert.deepEqual(roomHangings(extra, catalogue).unknown, ["My poster"]);
+});
 
 test("the room in src/config/room.ts loads, with ids made from the names", () => {
   assert.ok(DEFAULT_ROOM.width > 0 && DEFAULT_ROOM.length > 0);

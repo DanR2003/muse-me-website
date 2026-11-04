@@ -1,9 +1,18 @@
 // Real-life navigation: track where the visitor is in a real room from the phone's motion sensors
-// (pedestrian dead reckoning). Tour mode shows where the guide sends them next and detects
-// arrival; calibration mode measures the room. The AI guide is not involved yet.
+// (pedestrian dead reckoning). Tour mode is the AI-guided visit: the same guide as the 3D gallery
+// (welcome, research, visitor profile), but it starts on a work when the visitor stops in front of
+// it (or taps "I'm here" on the map) instead of when they tap it. "Measure the room" sets up the
+// room and the tracking.
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ChatBar } from "@/components/museum/ChatBar";
+import { RealtimeControls } from "@/components/museum/RealtimeControls";
+import { useMuseumGuide } from "@/hooks/use-museum-guide";
+import { archivedArtworks, artworks, type Artwork } from "@/lib/artworks";
+import { chooseProvider } from "@/lib/ai-provider";
+import { unlockAudio } from "@/lib/voice";
+import { roomHangings } from "@/lib/navigation/guide-room";
 import {
   DEFAULT_ROOM,
   parseRoom,
@@ -30,6 +39,7 @@ import { downloadFile, NavigationLog, stamp } from "@/lib/navigation/log";
 type Settings = PdrSettings & TourSettings;
 const DEFAULT_SETTINGS: Settings = { ...DEFAULT_PDR_SETTINGS, ...DEFAULT_TOUR_SETTINGS };
 type Mode = "tour" | "calibrate";
+const CATALOGUE = [...artworks, ...archivedArtworks]; // the works the guide knows
 
 export const Route = createFileRoute("/navigation")({
   head: () => ({ meta: [{ title: "Real-life navigation — Whisper" }] }),
@@ -79,8 +89,19 @@ function Navigation() {
   const modeRef = useRef<Mode>("tour");
   modeRef.current = mode;
   const [status, setStatus] = useState<SensorStatus>("idle");
+  const [motionSeen, setMotionSeen] = useState(false); // real motion samples have arrived
   const [simulating, setSimulating] = useState(false);
   const [, setFrame] = useState(0); // redraws the readouts ~10 times a second
+
+  // The AI guide, for the works in the room plan it knows.
+  const { hangings, unknown } = useMemo(() => roomHangings(room, CATALOGUE), [room]);
+  const guide = useMuseumGuide(hangings, { realRoom: true });
+  const [visit, setVisit] = useState<"off" | "voice" | "text">("off");
+  // Read from the 10-per-second loop, which outlives renders.
+  const live = useRef({ guide, hangings, visit });
+  live.current = { guide, hangings, visit };
+  const guideAt = useRef<string | null>(null); // the work the guide is talking about
+  const warmed = useRef<string | null>(null); // the next work, prepared in advance
 
   // Load the saved room and settings once in the browser (not during server rendering).
   useEffect(() => {
@@ -90,10 +111,41 @@ function Navigation() {
     setSettings(s);
     tracker.current = new DeadReckoning(r, s);
     tour.current = new Tour(r, s);
+    // As on the landing page: pick the AI backend for the visit and warm the welcome clip.
+    void chooseProvider();
+    void fetch("/welcome-room.wav").catch(() => {});
   }, []);
 
   const record = useCallback((event: string, time = performance.now()) => {
     if (tracker.current) log.current.add(time, event, tracker.current);
+  }, []);
+
+  // Tell the guide where the visitor is. Arriving at a work (stopping, or "I'm here") is what
+  // tapping a work is in the 3D gallery; walking away is going back into the room.
+  const syncGuide = useCallback(() => {
+    const { guide: g, hangings: works, visit: v } = live.current;
+    if (v === "off") return;
+    const art = (id: string) => works.find((h) => h.art.id === id)?.art;
+    const s = tour.current.status;
+    const at = s.kind === "arrived" ? s.id : null;
+    if (at !== guideAt.current) {
+      const left = guideAt.current;
+      guideAt.current = at;
+      const a = at ? art(at) : null;
+      const before = left ? art(left) : null;
+      if (a) void g.describe(a);
+      else if (before) {
+        g.prepareReturn(before);
+        void g.speakReturn(); // the "where next" line
+      }
+    }
+    // Start preparing the next work while they walk over.
+    const next = tour.current.target;
+    if (next && next.id !== warmed.current) {
+      warmed.current = next.id;
+      const a = art(next.id);
+      if (a) g.warmUp(a);
+    }
   }, []);
 
   // ~10 times a second: arrived / left (in tour mode), then redraw.
@@ -103,11 +155,12 @@ function Navigation() {
       if (t && modeRef.current === "tour") {
         const time = performance.now();
         for (const e of tour.current.update(time, t)) record(eventName(e), time);
+        syncGuide();
       }
       setFrame((f) => f + 1);
     }, 100);
     return () => clearInterval(id);
-  }, [record]);
+  }, [record, syncGuide]);
   const onStep = useCallback(
     (time = performance.now()) => {
       record("step", time);
@@ -124,6 +177,7 @@ function Navigation() {
       onMotion: (time, sample) => {
         const t = tracker.current;
         if (!t) return;
+        setMotionSeen(true);
         const ignored = t.ignoredSteps;
         if (t.motion(time, sample.vertical, sample.turnRate)) onStep(time);
         else if (t.ignoredSteps > ignored) record("step_ignored_turning", time);
@@ -155,6 +209,7 @@ function Navigation() {
     const time = performance.now();
     const e = tour.current.imHere(time, t, place);
     if (e) record(eventName(e), time);
+    syncGuide(); // the guide reacts right away, not at the next tick
   };
 
   const start = async () => {
@@ -163,6 +218,25 @@ function Navigation() {
     if (result !== "granted") return;
     setSimulating(false);
     begin("start");
+  };
+
+  // The guided tour starts like "Enter with/without voice" on the landing page: a new visit (the
+  // previous visitor profile is flushed), then the live voice or the text guide. Everything that
+  // needs the tap (audio, motion access) is asked for before anything is awaited.
+  const startTour = (voice: boolean) => {
+    if (voice) unlockAudio();
+    const sensors = requestSensors();
+    guide.beginVisit();
+    guideAt.current = null;
+    warmed.current = null;
+    if (voice) void guide.connectRealtime(); // first: it switches the guide to voice
+    guide.playWelcome(); // with voice: the recorded welcome while the live voice connects
+    setVisit(voice ? "voice" : "text");
+    record(voice ? "guide_start_voice" : "guide_start_text");
+    void sensors.then((result) => {
+      setStatus(result);
+      if (result === "granted") begin("start");
+    });
   };
 
   const backToStart = () => begin("back_to_start");
@@ -225,6 +299,11 @@ function Navigation() {
   const now = performance.now();
   const targets = t ? [...t.targets()].sort((a, b) => a.distance - b.distance) : [];
   const touring = mode === "tour";
+  const status_ = tour.current.status;
+  const currentArt =
+    status_.kind === "arrived"
+      ? (hangings.find((h) => h.art.id === status_.id)?.art ?? null)
+      : null;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -252,16 +331,31 @@ function Navigation() {
           ))}
         </div>
 
-        <div className="mt-4 flex gap-2">
-          <Button onClick={() => void start()} className="h-11 flex-1 rounded-full">
-            {status === "granted" ? "Restart from the start spot" : "Start tracking"}
-          </Button>
-          {status === "granted" && (
-            <Button variant="outline" onClick={backToStart} className="h-11 rounded-full">
-              Reset
+        {touring && visit === "off" ? (
+          <div className="mt-4 space-y-2">
+            <Button onClick={() => startTour(true)} className="h-11 w-full rounded-full">
+              Start the tour with voice
             </Button>
-          )}
-        </div>
+            <Button
+              variant="outline"
+              onClick={() => startTour(false)}
+              className="h-11 w-full rounded-full"
+            >
+              Start the tour without voice
+            </Button>
+          </div>
+        ) : (
+          <div className="mt-4 flex gap-2">
+            <Button onClick={() => void start()} className="h-11 flex-1 rounded-full">
+              {status === "granted" ? "Restart from the start spot" : "Start tracking"}
+            </Button>
+            {status === "granted" && (
+              <Button variant="outline" onClick={backToStart} className="h-11 rounded-full">
+                Reset
+              </Button>
+            )}
+          </div>
+        )}
         {STATUS_TEXT[status] && (
           <p className="mt-3 rounded-md bg-muted p-3 text-sm">{STATUS_TEXT[status]}</p>
         )}
@@ -284,8 +378,15 @@ function Navigation() {
                 artwork.
               </p>
             )}
-            {/* Laptop testing without a phone (never shown once the phone's sensors are on). */}
-            {status !== "granted" && (
+            {touring && visit !== "off" && <GuidePanel guide={guide} artwork={currentArt} />}
+            {touring && unknown.length > 0 && (
+              <p className="mt-2 text-xs text-muted-foreground text-pretty">
+                The guide has no information about {unknown.join(", ")}, so it stays quiet there. It
+                knows the works of the virtual gallery; use their names in the room plan.
+              </p>
+            )}
+            {/* Laptop testing without a phone: until the phone's motion sensors deliver data. */}
+            {!motionSeen && (
               <Simulator
                 tracker={t}
                 active={simulating}
@@ -411,6 +512,46 @@ function side(room: RoomPlan, id: string) {
 function direction(off: number) {
   const d = Math.round(Math.abs(off));
   return d <= 10 ? "ahead" : `${d}° ${off > 0 ? "right" : "left"}`;
+}
+
+// The guide during the tour: its voice status and text (styled for the dark gallery, so on a dark
+// panel), and the bar to type or speak a question about the work in front of you, or the room.
+function GuidePanel({
+  guide,
+  artwork,
+}: {
+  guide: ReturnType<typeof useMuseumGuide>;
+  artwork: Artwork | null;
+}) {
+  return (
+    <div className="mt-4 rounded-2xl bg-[#1d1916] pt-3">
+      <RealtimeControls
+        status={guide.realtimeStatus}
+        voiceEnabled={guide.voiceEnabled}
+        caption={guide.caption}
+        error={guide.realtimeError}
+        connectionDetail={guide.connectionDetail}
+        micOn={guide.micOn}
+        researching={guide.researching}
+        researchError={guide.researchError}
+        onEnable={() => void guide.connectRealtime()}
+        onDisable={guide.disconnectRealtime}
+      />
+      <ChatBar
+        key={artwork?.id ?? "room"}
+        onSend={(text) => void guide.say(text, artwork)}
+        onInterrupt={guide.stop}
+        thinking={guide.thinking}
+        speaking={guide.speaking}
+        voiceEnabled={guide.voiceEnabled && guide.realtime}
+        live={
+          guide.realtime
+            ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic }
+            : undefined
+        }
+      />
+    </div>
+  );
 }
 
 // A tour event as a CSV log entry, e.g. "manual_arrived:girl-with-a-pearl-earring off=0.82".

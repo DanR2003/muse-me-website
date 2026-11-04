@@ -87,11 +87,16 @@ const WHERE = { left: "on your left", center: "straight ahead", right: "on your 
 export const WELCOME_TEXT =
   "Welcome to the museum. Tap any work to see it more closely and hear about it, and feel free to ask me a question at any time, or tell me your preferences, I will tell you what could be most interesting for you.";
 const WELCOME_CLIP = "/welcome.mp3";
-function fallbackReturn(hangings: Hanging[], seen: string[]) {
+// The welcome in a real room (/navigation), where visitors walk up to the works: this text,
+// recorded as public/welcome-room.wav with the app's TTS voice (re-record it if you change it).
+export const WELCOME_ROOM_TEXT =
+  "Welcome to the museum. Follow the map to a work and stop in front of it, and I will tell you about it. Feel free to ask me a question at any time, or tell me your preferences, I will tell you what could be most interesting for you.";
+export const WELCOME_ROOM_CLIP = "/welcome-room.wav";
+function fallbackReturn(hangings: Hanging[], seen: string[], realRoom: boolean) {
   const next = hangings.find((h) => !seen.includes(h.art.title));
   return next
-    ? `If you like, ${next.art.title} by ${next.art.artist} is ${WHERE[next.wall]}. Tap it whenever you're ready.`
-    : "You've seen all three works now. Tap any of them to take another look.";
+    ? `If you like, ${next.art.title} by ${next.art.artist} is ${WHERE[next.wall]}. ${realRoom ? "Walk over to it" : "Tap it"} whenever you're ready.`
+    : `You've seen all three works now. ${realRoom ? "Walk back to" : "Tap"} any of them to take another look.`;
 }
 function fallbackDescription(art: Artwork) {
   const sentences = art.description.replace(/\s+/g, " ").match(/[^.!?]+[.!?]+/g) ?? [
@@ -105,7 +110,10 @@ function fallbackDescription(art: Artwork) {
   return out.trim() || art.description.slice(0, 650);
 }
 
-export function useMuseumGuide(hangings: Hanging[]) {
+// realRoom: the visitor walks through a real room (/navigation) instead of tapping works in the
+// 3D gallery; only the wording about how they get to a work changes.
+export function useMuseumGuide(hangings: Hanging[], { realRoom = false } = {}) {
+  const place = useMemo(() => (realRoom ? { realRoom: true } : {}), [realRoom]);
   const notes = useRef<string[]>([]); // everything the visitor has said
   const roomTalk = useRef<Msg[]>([]); // the conversation in the room
   const threads = useRef(new Map<string, Msg[]>()); // questions per artwork
@@ -285,8 +293,14 @@ export function useMuseumGuide(hangings: Hanging[]) {
           profile: memory.current.profile,
           interestFit: interestFit(memory.current.cards, a.id),
         })
-      : systemPrompt({ mode: "chat", room, notes: notes.current, profile: memory.current.profile });
-  }, [room, work]);
+      : systemPrompt({
+          mode: "chat",
+          room,
+          notes: notes.current,
+          profile: memory.current.profile,
+          ...place,
+        });
+  }, [room, work, place]);
 
   // Sort what the visitor said into their profile, in the background: the reply doesn't wait.
   // The live voice gets the new profile as soon as it is ready, and every later prompt includes it.
@@ -617,7 +631,11 @@ export function useMuseumGuide(hangings: Hanging[]) {
         applyMic();
         if (wantsListening.current)
           v.speakText(
-            `Voice is connected. You can ask me about ${here.current ? "this painting" : "the gallery"}.`,
+            here.current
+              ? "Voice is connected. You can ask me about this painting."
+              : realRoom
+                ? "Voice is connected. Walk up to a work and stop in front of it, or ask me anything."
+                : "Voice is connected. You can ask me about the gallery.",
           );
         return v;
       } catch (e) {
@@ -654,7 +672,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
       }
     })();
     return rtStart.current;
-  }, [applyMic, hangings, learn, standing, syncContext]);
+  }, [applyMic, hangings, learn, standing, syncContext, realRoom]);
 
   const disconnectRealtime = useCallback(() => {
     voiceMode.current = false;
@@ -718,11 +736,16 @@ export function useMuseumGuide(hangings: Hanging[]) {
   // from a tap). The visitor can talk to the guide once it has finished.
   const playWelcome = useCallback(() => {
     here.current = null;
-    roomTalk.current = [{ role: "assistant", content: WELCOME_TEXT }];
-    memory.current.addMessage({ role: "assistant", content: WELCOME_TEXT, artworkId: null });
-    setCaption(WELCOME_TEXT);
-    if (voiceMode.current) playClip(WELCOME_CLIP, WELCOME_TEXT, () => listen(true));
-  }, [listen]);
+    const text = realRoom ? WELCOME_ROOM_TEXT : WELCOME_TEXT;
+    roomTalk.current = [{ role: "assistant", content: text }];
+    memory.current.addMessage({ role: "assistant", content: text, artworkId: null });
+    setCaption(text);
+    if (!voiceMode.current) return;
+    // The real-room tour plays its welcome while the live voice connects: the microphone stays
+    // closed until the clip has finished, so the guide doesn't hear its own welcome.
+    if (realRoom) listen(false);
+    playClip(realRoom ? WELCOME_ROOM_CLIP : WELCOME_CLIP, text, () => listen(true));
+  }, [listen, realRoom]);
 
   // The description depends on what the visitor has said, so it's cached per (artwork, notes).
   const description = useCallback(
@@ -849,12 +872,13 @@ export function useMuseumGuide(hangings: Hanging[]) {
           seen: seen.current,
           justLeft: art.title,
           history: roomTalk.current,
+          ...place,
         },
         new AbortController().signal,
       );
       comingBack.current.done.catch(() => {});
     },
-    [room, standing, syncContext],
+    [room, standing, syncContext, place],
   );
 
   // They're back in the middle of the room: say the prepared line.
@@ -881,6 +905,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
             profile: memory.current.profile,
             seen: seen.current,
             justLeft: left.title,
+            ...place,
           }),
           1,
         );
@@ -892,7 +917,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
     if (!l) return;
     await waitForSpeechEnd();
     if (revision !== sceneRevision.current || here.current !== null) return;
-    const text = await sayLive(() => l, fallbackReturn(hangings, seen.current));
+    const text = await sayLive(() => l, fallbackReturn(hangings, seen.current, realRoom));
     if (text) {
       roomTalk.current = [
         ...roomTalk.current,
@@ -900,7 +925,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
         { role: "assistant", content: text },
       ];
     }
-  }, [sayLive, hangings, standing, room, listen, syncContext]);
+  }, [sayLive, hangings, standing, room, listen, syncContext, place, realRoom]);
 
   const describe = useCallback(
     async (art: Artwork) => {
@@ -1074,10 +1099,11 @@ export function useMuseumGuide(hangings: Hanging[]) {
                 history,
                 question: q,
                 cueCards: memory.current.cards.filter((c) => c.origin === "research").slice(-6),
+                ...place,
               },
               signal,
             ),
-          "Thank you, I'll keep that in mind. Tap any painting whenever you're ready.",
+          `Thank you, I'll keep that in mind. ${realRoom ? "Walk up to" : "Tap"} any painting whenever you're ready.`,
         );
         if (reply)
           roomTalk.current = [
@@ -1089,7 +1115,7 @@ export function useMuseumGuide(hangings: Hanging[]) {
           memory.current.addMessage({ role: "assistant", content: reply, artworkId: null });
       }
     },
-    [sayLive, room, stop, standing, syncContext, listen, work, learn],
+    [sayLive, room, stop, standing, syncContext, listen, work, learn, place, realRoom],
   );
 
   return {

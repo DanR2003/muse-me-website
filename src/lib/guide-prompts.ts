@@ -31,7 +31,25 @@ export type GuideBody = {
   provider?: string;
   cueCards?: CueCard[];
   interestFit?: InterestFit; // for the artwork; worked out from cueCards when those are given
+  // A real room (/navigation): the visitor walks to the works with the phone instead of tapping
+  // them in the 3D gallery, and the guide starts on a work once they stop in front of it.
+  realRoom?: boolean;
 };
+
+// How the visitor gets to a work, in the room-level prompts.
+function movingText(body: GuideBody) {
+  return body.realRoom
+    ? "They walk through a real room with their phone; once they stop in front of a work, you hear that they have arrived. Never say you are taking them anywhere."
+    : "They walk up to a work by tapping it on their screen; never say you are taking them anywhere.";
+}
+const goTo = (body: GuideBody) =>
+  body.realRoom
+    ? "invite them to walk over to it whenever they like"
+    : "invite them to tap it whenever they like";
+const lookAgain = (body: GuideBody) =>
+  body.realRoom
+    ? "they can walk back to any work to look again"
+    : "they can tap any work to look again";
 
 // The researched fit of this work with the visitor's interests, stated so the guide needn't guess.
 function fitText(body: GuideBody): string {
@@ -104,8 +122,8 @@ function returnInstructions(body: GuideBody): string {
 Say something short and natural as they turn back to the room: one or two spoken sentences, at most 45 words.
 ${
   unseen.length
-    ? `Suggest one work they haven't seen yet as a good next stop (${unseen.map((w) => `"${w.title}", ${WHERE[w.wall]}`).join("; ")}). Pick the one that best fits their visitor profile and what they've told you they enjoy, or link it to something in the work they just saw, say where it hangs, and invite them to tap it whenever they like.`
-    : `They have seen all three works. Share one surprising fun fact that links two of the works or their artists, then mention they can tap any work to look again.`
+    ? `Suggest one work they haven't seen yet as a good next stop (${unseen.map((w) => `"${w.title}", ${WHERE[w.wall]}`).join("; ")}). Pick the one that best fits their visitor profile and what they've told you they enjoy, or link it to something in the work they just saw, say where it hangs, and ${goTo(body)}.`
+    : `They have seen all three works. Share one surprising fun fact that links two of the works or their artists, then mention ${lookAgain(body)}.`
 }
 Don't repeat anything you've already said in this conversation, and don't start with "Welcome back".`;
 }
@@ -122,13 +140,13 @@ export function systemPrompt(body: GuideBody): string {
   if (body.mode === "welcome" || body.mode === "chat" || body.mode === "return") {
     return `${SPOKEN}\n${reference}
 The visitor is in a small gallery room. The works: ${roomText(body.room)}.
-You cannot move the visitor. They walk up to a work by tapping it on their screen; never say you are taking them anywhere.
+You cannot move the visitor. ${movingText(body)}
 What the visitor has said so far:
 ${notesText(body.notes)}
 ${profileSection(body.profile)}
 ${
   body.mode === "welcome"
-    ? `Welcome them warmly to the museum in at most 40 words. Do not introduce, name or describe any of the works. Just let them know they can tap any work to see it more closely and hear about it, and that they can ask you questions at any time.`
+    ? `Welcome them warmly to the museum in at most 40 words. Do not introduce, name or describe any of the works. Just let them know they can ${body.realRoom ? "walk up to any work and stop in front of it" : "tap any work to see it more closely"} and hear about it, and that they can ask you questions at any time.`
     : body.mode === "return"
       ? returnInstructions(body)
       : `Answer narrow questions briefly. For a requested description, story or detailed explanation, follow the longer narration policy. If they tell you what they enjoy, make a relevant suggestion or add a fun fact.`
