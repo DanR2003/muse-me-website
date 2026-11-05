@@ -1,29 +1,25 @@
-// Step 4: "Walk in. It starts, and it picks."
-// Exactly matching Sheet 2, Phone 4.
+// "Walk in. It starts, and it picks." The room's overview: what the guide is saying, and the works
+// of the room.
 import type { Hanging } from "@/lib/museum";
 
 type RoomEntryViewProps = {
-  roomNumber?: number;
+  roomNumber: number;
   roomName: string;
   hangings: Hanging[];
   caption: string;
   speaking: boolean;
   onSelectArtwork: (hanging: Hanging) => void;
-  onWrongRoom?: () => void;
-  onSeeAllWorks?: () => void;
   onPocketMode?: () => void;
   pickedDescriptions?: Map<string, { label: string; hook: string }>;
 };
 
 export function RoomEntryView({
-  roomNumber = 3,
-  roomName = "GOLDEN AGE",
+  roomNumber,
+  roomName,
   hangings,
   caption,
   speaking,
   onSelectArtwork,
-  onWrongRoom,
-  onSeeAllWorks,
   onPocketMode,
   pickedDescriptions,
 }: RoomEntryViewProps) {
@@ -32,7 +28,7 @@ export function RoomEntryView({
       <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="settle space-y-5">
           {/* ── Top Header ── */}
-          <header className="flex items-start justify-between pt-1">
+          <header className="flex items-start pt-1">
             <div className="flex items-start gap-2">
               <svg
                 width="20"
@@ -59,16 +55,6 @@ export function RoomEntryView({
                 </h1>
               </div>
             </div>
-
-            {onWrongRoom && (
-              <button
-                type="button"
-                onClick={onWrongRoom}
-                className="rounded-2xl border-2 border-gray-200 px-3.5 py-1.5 text-xs font-semibold text-gray-700 hover:border-gray-300 hover:bg-gray-50 active:scale-95 transition"
-              >
-                Change room
-              </button>
-            )}
           </header>
 
           {/* ── TALKING NOW Card ── */}
@@ -94,10 +80,7 @@ export function RoomEntryView({
               </span>
             </div>
 
-            <p className="mt-3 text-[17px] font-medium leading-snug text-white">
-              {caption ||
-                "Twenty-six works in here. Three are worth your time. Start on your left."}
-            </p>
+            <p className="mt-3 text-[17px] font-medium leading-snug text-white">{caption}</p>
           </section>
 
           {/* ── Natural Pocket Mode Prompt ── */}
@@ -160,19 +143,6 @@ export function RoomEntryView({
                 );
               })}
             </div>
-
-            {/* See all 26 works */}
-            {onSeeAllWorks && (
-              <div className="pt-2 text-center">
-                <button
-                  type="button"
-                  onClick={onSeeAllWorks}
-                  className="text-sm font-semibold text-[#1e295d] hover:underline"
-                >
-                  See all 26 works
-                </button>
-              </div>
-            )}
           </section>
         </div>
 

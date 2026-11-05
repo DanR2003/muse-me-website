@@ -24,6 +24,7 @@ import {
 import { archivedArtworks, artworks, type Artwork } from "@/lib/artworks";
 import { chooseProvider } from "@/lib/ai-provider";
 import { getArtworkPick } from "@/lib/room-picks";
+import { ROOM_LABEL } from "@/config/room";
 import { unlockAudio } from "@/lib/voice";
 import { roomHangings } from "@/lib/navigation/guide-room";
 import {
@@ -376,7 +377,7 @@ function Navigation() {
     setTab(0); // the tabs come back on the map
   };
   // Earbuds mode's tap (and its pause button): stop the guide mid-sentence. The guide carries on
-  // by itself at the next artwork.
+  // by itself at the next artwork. The visitor leaves earbuds mode by swiping.
   const hush = () => {
     if (guide.speaking) guide.stop();
   };
@@ -392,6 +393,7 @@ function Navigation() {
   if (stage === "room")
     return (
       <RoomLocatorView
+        room={ROOM_LABEL}
         artworks={hangings.map((h) => h.art)}
         onStart={(voice) => {
           startTour(voice);
@@ -513,7 +515,14 @@ function Navigation() {
                   )}
                 </>
               )}
-              <div className="mt-8 flex justify-between text-sm text-muted-foreground">
+              {/* The visitor profile, the conversation and the research AI's work, live. In a
+                  new browser tab, so the tour keeps running. */}
+              <Button asChild variant="outline" className="mt-6 h-11 w-full rounded-full">
+                <a href="/monitor" target="_blank" rel="noreferrer">
+                  Open AI monitor ↗
+                </a>
+              </Button>
+              <div className="mt-6 flex justify-between text-sm text-muted-foreground">
                 <Link to="/" className="underline underline-offset-4">
                   ← Start page
                 </Link>
@@ -546,7 +555,8 @@ function Navigation() {
               />
             ) : (
               <RoomEntryView
-                roomName="GOLDEN AGE"
+                roomNumber={ROOM_LABEL.number}
+                roomName={ROOM_LABEL.name}
                 hangings={hangings}
                 caption={guide.caption}
                 speaking={guide.speaking}
@@ -562,10 +572,9 @@ function Navigation() {
               active={dark}
               caption={guide.caption}
               speaking={guide.speaking}
-              paused={false}
-              onPause={hush}
-              onTap={hush}
-              onExit={() => goTab(0)}
+              onStop={hush}
+              roomNumber={ROOM_LABEL.number}
+              roomName={ROOM_LABEL.name}
               hangings={hangings}
               activeHanging={at ?? null}
             />

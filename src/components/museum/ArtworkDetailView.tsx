@@ -1,5 +1,6 @@
-// Step 5: "Then it is just the talking"
-// Exactly matching Sheet 2, Phone 5.
+// "Then it is just the talking": the work the visitor is standing at, what the guide says about
+// it, questions to go further, and the bar to ask your own. It goes away when the visitor walks
+// away, so there is no back button.
 import { useState } from "react";
 import type { Artwork } from "@/lib/artworks";
 import { useVoiceInput } from "@/hooks/use-voice-input";
@@ -11,11 +12,9 @@ export type ArtworkDetailViewProps = {
   speaking: boolean;
   thinking: boolean;
   suggestions: string[];
-  onBack?: () => void; // no back button without it
   onSend: (text: string) => void;
   onStop: () => void;
   voiceEnabled: boolean;
-  onInspectImage?: () => void;
   onPocketMode?: () => void;
   live?: {
     micOn: boolean;
@@ -30,11 +29,9 @@ export function ArtworkDetailView({
   speaking,
   thinking,
   suggestions,
-  onBack,
   onSend,
   onStop,
   voiceEnabled,
-  onInspectImage,
   onPocketMode,
   live,
 }: ArtworkDetailViewProps) {
@@ -96,42 +93,12 @@ export function ArtworkDetailView({
         <div className="settle flex min-h-0 flex-1 flex-col gap-5">
           {/* ── Top Header ── */}
           <header className="flex shrink-0 items-center gap-3.5 pt-1">
-            {onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                aria-label="Back to room"
-                className="grid size-10 shrink-0 place-items-center rounded-full bg-gray-100 text-gray-700 transition hover:bg-gray-200 active:scale-95"
-              >
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M15 18l-6-6 6-6" />
-                </svg>
-              </button>
-            )}
-
             {/* Thumbnail */}
-            <button
-              type="button"
-              onClick={onInspectImage}
-              title="Inspect artwork image"
-              className="group relative size-11 shrink-0 overflow-hidden rounded-xl bg-gray-100 border border-gray-200 hover:ring-2 hover:ring-[#1e295d]"
-            >
-              <img
-                src={artwork.image}
-                alt={artwork.title}
-                className="h-full w-full object-cover transition group-hover:scale-105"
-              />
-            </button>
+            <img
+              src={artwork.image}
+              alt={artwork.title}
+              className="size-11 shrink-0 rounded-xl border border-gray-200 bg-gray-100 object-cover"
+            />
 
             {/* Title & Artist */}
             <div className="min-w-0 flex-1">

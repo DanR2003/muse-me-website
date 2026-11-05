@@ -5,20 +5,18 @@ import { useEffect, useState } from "react";
 import type { Artwork } from "@/lib/artworks";
 
 export type RoomInfo = {
-  num: number;
+  number: number;
   name: string;
   period: string;
 };
 
-const GALLERY_ROOM: RoomInfo = { num: 3, name: "DUTCH GOLDEN AGE", period: "17th Century" };
-
 type RoomLocatorProps = {
-  room?: RoomInfo;
+  room: RoomInfo;
   artworks: Artwork[];
   onStart: (voice: boolean) => void;
 };
 
-export function RoomLocatorView({ room = GALLERY_ROOM, artworks, onStart }: RoomLocatorProps) {
+export function RoomLocatorView({ room, artworks, onStart }: RoomLocatorProps) {
   const [locating, setLocating] = useState(true);
 
   // A quick 1.4 s "locating" pause before the room is shown.
@@ -68,9 +66,9 @@ export function RoomLocatorView({ room = GALLERY_ROOM, artworks, onStart }: Room
               </div>
 
               <h2 className="mt-6 text-sm font-bold uppercase tracking-wider text-gray-500">
-                You are in Room {room.num}
+                You are in Room {room.number}
               </h2>
-              <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-gray-950">
+              <h1 className="mt-1 text-3xl font-extrabold uppercase tracking-tight text-gray-950">
                 {room.name}
               </h1>
               <p className="mt-3 text-base text-gray-600 font-normal">

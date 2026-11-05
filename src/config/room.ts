@@ -35,3 +35,6 @@ export const ROOM: RoomConfig = {
     { name: "A Sunday on La Grande Jatte", x: 4.3, y: 3.4 },
   ],
 };
+
+// How the tour's screens name the room ("You are in Room 3 · Dutch Golden Age").
+export const ROOM_LABEL = { number: 3, name: "Dutch Golden Age", period: "17th Century" };
