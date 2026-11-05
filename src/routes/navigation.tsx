@@ -8,7 +8,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ChatBar } from "@/components/museum/ChatBar";
 import { RealtimeControls } from "@/components/museum/RealtimeControls";
+import { RoomLocatorView } from "@/components/museum/RoomLocatorView";
+import { AiProfileImport } from "@/components/onboarding/AiProfileImport";
+import { OnboardingQuiz } from "@/components/onboarding/OnboardingQuiz";
 import { useMuseumGuide } from "@/hooks/use-museum-guide";
+import {
+  preferenceSummary,
+  savePreferences,
+  type QuizAnswer,
+  type VisitorPreferences,
+} from "@/lib/visitor-preferences";
 import { archivedArtworks, artworks, type Artwork } from "@/lib/artworks";
 import { chooseProvider } from "@/lib/ai-provider";
 import { unlockAudio } from "@/lib/voice";
@@ -39,6 +48,8 @@ import { downloadFile, NavigationLog, stamp } from "@/lib/navigation/log";
 type Settings = PdrSettings & TourSettings;
 const DEFAULT_SETTINGS: Settings = { ...DEFAULT_PDR_SETTINGS, ...DEFAULT_TOUR_SETTINGS };
 type Mode = "tour" | "calibrate";
+// Before the tour: welcome and preferences, the visitor's own AI's profile, then the room.
+type Stage = "quiz" | "ai-profile" | "room" | "tour";
 const CATALOGUE = [...artworks, ...archivedArtworks]; // the works the guide knows
 
 export const Route = createFileRoute("/navigation")({
@@ -102,9 +113,14 @@ function Navigation() {
   live.current = { guide, hangings, visit };
   const guideAt = useRef<string | null>(null); // the work the guide is talking about
   const warmed = useRef<string | null>(null); // the next work, prepared in advance
+  const [stage, setStage] = useState<Stage>("quiz");
+  const quizAnswers = useRef<QuizAnswer[]>([]);
+  const visitBegun = useRef(false); // the onboarding already started this visit
 
   // Load the saved room and settings once in the browser (not during server rendering).
   useEffect(() => {
+    // For testing: /navigation?step=tour skips the welcome, preferences and room screens.
+    if (new URLSearchParams(window.location.search).get("step") === "tour") setStage("tour");
     const r = loadRoom();
     const s = loadSettings();
     setRoom(r);
@@ -226,7 +242,8 @@ function Navigation() {
   const startTour = (voice: boolean) => {
     if (voice) unlockAudio();
     const sensors = requestSensors();
-    guide.beginVisit();
+    if (!visitBegun.current) guide.beginVisit();
+    visitBegun.current = false;
     guideAt.current = null;
     warmed.current = null;
     if (voice) void guide.connectRealtime(); // first: it switches the guide to voice
@@ -237,6 +254,23 @@ function Navigation() {
       setStatus(result);
       if (result === "granted") begin("start");
     });
+  };
+
+  // The onboarding. A new visit starts once it is done (the previous visitor profile is flushed),
+  // and then the guide learns this visitor's preferences: starting the visit later, on "Start
+  // Gallery Tour", would wipe them again.
+  const finishQuiz = (answers: QuizAnswer[]) => {
+    quizAnswers.current = answers;
+    savePreferences({ quizAnswers: answers, aiProfile: null });
+    setStage("ai-profile");
+  };
+  const finishOnboarding = (aiProfile: string | null) => {
+    const prefs: VisitorPreferences = { quizAnswers: quizAnswers.current, aiProfile };
+    savePreferences(prefs);
+    guide.beginVisit();
+    visitBegun.current = true;
+    guide.applyPreferences(preferenceSummary(prefs));
+    setStage("room");
   };
 
   const backToStart = () => begin("back_to_start");
@@ -304,6 +338,25 @@ function Navigation() {
     status_.kind === "arrived"
       ? (hangings.find((h) => h.art.id === status_.id)?.art ?? null)
       : null;
+
+  if (stage === "quiz") return <OnboardingQuiz onComplete={finishQuiz} />;
+  if (stage === "ai-profile")
+    return (
+      <AiProfileImport
+        onSubmit={(text) => finishOnboarding(text)}
+        onSkip={() => finishOnboarding(null)}
+      />
+    );
+  if (stage === "room")
+    return (
+      <RoomLocatorView
+        artworks={hangings.map((h) => h.art)}
+        onStart={(voice) => {
+          startTour(voice);
+          setStage("tour");
+        }}
+      />
+    );
 
   return (
     <div className="min-h-screen bg-background text-foreground">
