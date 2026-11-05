@@ -28,8 +28,8 @@ export function RoomEntryView({
   pickedDescriptions,
 }: RoomEntryViewProps) {
   return (
-    <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
-      <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+    <div className="flex min-h-full flex-col bg-white text-gray-900 select-none">
+      <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="settle space-y-5">
           {/* ── Top Header ── */}
           <header className="flex items-start justify-between pt-1">
@@ -151,9 +151,7 @@ export function RoomEntryView({
 
                     {/* Content */}
                     <div className="min-w-0 flex-1">
-                      <p className="text-base font-bold text-gray-950 leading-tight">
-                        {title}
-                      </p>
+                      <p className="text-base font-bold text-gray-950 leading-tight">{title}</p>
                       <p className="mt-1 text-sm font-normal text-gray-600 leading-snug line-clamp-2">
                         {hook}
                       </p>

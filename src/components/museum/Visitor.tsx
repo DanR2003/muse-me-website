@@ -54,21 +54,44 @@ export function Visitor({ motion }: { motion: Motion }) {
   const skin = <meshStandardMaterial color={SKIN} roughness={0.6} />;
   const trousers = <meshStandardMaterial color={TROUSERS} roughness={0.85} />;
 
-  const arm = (side: 1 | -1, sh: React.RefObject<THREE.Group | null>, el: React.RefObject<THREE.Group | null>) => (
+  const arm = (
+    side: 1 | -1,
+    sh: React.RefObject<THREE.Group | null>,
+    el: React.RefObject<THREE.Group | null>,
+  ) => (
     <group ref={sh} position={[0.235 * side, 1.47, 0]} rotation-z={0.07 * side}>
-      <mesh position-y={-0.16}><capsuleGeometry args={[0.058, 0.22, 4, 10]} />{coat}</mesh>
+      <mesh position-y={-0.16}>
+        <capsuleGeometry args={[0.058, 0.22, 4, 10]} />
+        {coat}
+      </mesh>
       <group ref={el} position-y={-0.31}>
-        <mesh position-y={-0.14}><capsuleGeometry args={[0.05, 0.2, 4, 10]} />{coat}</mesh>
-        <mesh position-y={-0.3}><sphereGeometry args={[0.048, 12, 10]} />{skin}</mesh>
+        <mesh position-y={-0.14}>
+          <capsuleGeometry args={[0.05, 0.2, 4, 10]} />
+          {coat}
+        </mesh>
+        <mesh position-y={-0.3}>
+          <sphereGeometry args={[0.048, 12, 10]} />
+          {skin}
+        </mesh>
       </group>
     </group>
   );
 
-  const leg = (side: 1 | -1, hip: React.RefObject<THREE.Group | null>, knee: React.RefObject<THREE.Group | null>) => (
+  const leg = (
+    side: 1 | -1,
+    hip: React.RefObject<THREE.Group | null>,
+    knee: React.RefObject<THREE.Group | null>,
+  ) => (
     <group ref={hip} position={[0.1 * side, 0.95, 0]}>
-      <mesh position-y={-0.22}><capsuleGeometry args={[0.078, 0.3, 4, 10]} />{trousers}</mesh>
+      <mesh position-y={-0.22}>
+        <capsuleGeometry args={[0.078, 0.3, 4, 10]} />
+        {trousers}
+      </mesh>
       <group ref={knee} position-y={-0.45}>
-        <mesh position-y={-0.21}><capsuleGeometry args={[0.066, 0.3, 4, 10]} />{trousers}</mesh>
+        <mesh position-y={-0.21}>
+          <capsuleGeometry args={[0.066, 0.3, 4, 10]} />
+          {trousers}
+        </mesh>
         <mesh position={[0, -0.455, -0.045]}>
           <boxGeometry args={[0.1, 0.075, 0.25]} />
           <meshStandardMaterial color={SHOES} roughness={0.4} />
@@ -95,16 +118,31 @@ export function Visitor({ motion }: { motion: Motion }) {
           {coat}
         </mesh>
         {/* collar, neck, head, hair */}
-        <mesh position-y={1.56}><cylinderGeometry args={[0.085, 0.11, 0.06, 14]} />{coat}</mesh>
-        <mesh position-y={1.6}><cylinderGeometry args={[0.048, 0.055, 0.09, 12]} />{skin}</mesh>
-        <mesh position-y={1.74} scale={[0.88, 1.05, 0.95]}><sphereGeometry args={[0.112, 20, 16]} />{skin}</mesh>
+        <mesh position-y={1.56}>
+          <cylinderGeometry args={[0.085, 0.11, 0.06, 14]} />
+          {coat}
+        </mesh>
+        <mesh position-y={1.6}>
+          <cylinderGeometry args={[0.048, 0.055, 0.09, 12]} />
+          {skin}
+        </mesh>
+        <mesh position-y={1.74} scale={[0.88, 1.05, 0.95]}>
+          <sphereGeometry args={[0.112, 20, 16]} />
+          {skin}
+        </mesh>
         <mesh position={[0, 1.765, 0.022]} scale={[0.93, 1.02, 0.95]}>
           <sphereGeometry args={[0.118, 20, 16]} />
           <meshStandardMaterial color={HAIR} roughness={0.9} />
         </mesh>
         {/* ears */}
-        <mesh position={[0.098, 1.73, 0.0]}><sphereGeometry args={[0.022, 8, 8]} />{skin}</mesh>
-        <mesh position={[-0.098, 1.73, 0.0]}><sphereGeometry args={[0.022, 8, 8]} />{skin}</mesh>
+        <mesh position={[0.098, 1.73, 0.0]}>
+          <sphereGeometry args={[0.022, 8, 8]} />
+          {skin}
+        </mesh>
+        <mesh position={[-0.098, 1.73, 0.0]}>
+          <sphereGeometry args={[0.022, 8, 8]} />
+          {skin}
+        </mesh>
         {arm(1, shR, elR)}
         {arm(-1, shL, elL)}
         {leg(1, hipR, kneeR)}

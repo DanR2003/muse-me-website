@@ -13,17 +13,27 @@ export function ZoomableImage({ src, alt }: { src: string; alt: string }) {
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
   const [animate, setAnimate] = useState(false);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const gesture = useRef<{ dist: number; scale: number; mid: { x: number; y: number }; view: View } | null>(null);
+  const gesture = useRef<{
+    dist: number;
+    scale: number;
+    mid: { x: number; y: number };
+    view: View;
+  } | null>(null);
   const lastTap = useRef(0);
 
   // Keep the zoomed image covering the screen where it can, so it can't be dragged away.
   const clamp = useCallback((v: View): View => {
-    const b = box.current, i = img.current;
+    const b = box.current,
+      i = img.current;
     if (!b || !i) return v;
     const scale = Math.min(MAX_SCALE, Math.max(1, v.scale));
     const maxX = Math.max(0, (i.offsetWidth * scale - b.clientWidth) / 2);
     const maxY = Math.max(0, (i.offsetHeight * scale - b.clientHeight) / 2);
-    return { scale, x: Math.min(maxX, Math.max(-maxX, v.x)), y: Math.min(maxY, Math.max(-maxY, v.y)) };
+    return {
+      scale,
+      x: Math.min(maxX, Math.max(-maxX, v.x)),
+      y: Math.min(maxY, Math.max(-maxY, v.y)),
+    };
   }, []);
 
   // Point relative to the centre of the box (where the image's transform origin sits).
@@ -44,14 +54,26 @@ export function ZoomableImage({ src, alt }: { src: string; alt: string }) {
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     setAnimate(false);
     if (pointers.current.size === 2) {
-      const [a, b] = [...pointers.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
-      gesture.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), scale: view.scale, mid: local((a.x + b.x) / 2, (a.y + b.y) / 2), view };
+      const [a, b] = [...pointers.current.values()] as [
+        { x: number; y: number },
+        { x: number; y: number },
+      ];
+      gesture.current = {
+        dist: Math.hypot(a.x - b.x, a.y - b.y),
+        scale: view.scale,
+        mid: local((a.x + b.x) / 2, (a.y + b.y) / 2),
+        view,
+      };
     } else if (pointers.current.size === 1) {
       const now = Date.now();
       if (now - lastTap.current < 300) {
         // double tap / double click: zoom in on that spot, or back out
         setAnimate(true);
-        setView((v) => (v.scale > 1.05 ? { scale: 1, x: 0, y: 0 } : zoomAt(v, DOUBLE_TAP_SCALE, local(e.clientX, e.clientY))));
+        setView((v) =>
+          v.scale > 1.05
+            ? { scale: 1, x: 0, y: 0 }
+            : zoomAt(v, DOUBLE_TAP_SCALE, local(e.clientX, e.clientY)),
+        );
         lastTap.current = 0;
       } else {
         lastTap.current = now;
@@ -65,13 +87,18 @@ export function ZoomableImage({ src, alt }: { src: string; alt: string }) {
     const cur = { x: e.clientX, y: e.clientY };
     pointers.current.set(e.pointerId, cur);
     if (pointers.current.size >= 2 && gesture.current) {
-      const [a, b] = [...pointers.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      const [a, b] = [...pointers.current.values()] as [
+        { x: number; y: number },
+        { x: number; y: number },
+      ];
       const g = gesture.current;
       const mid = local((a.x + b.x) / 2, (a.y + b.y) / 2);
       const zoomed = zoomAt(g.view, g.scale * (Math.hypot(a.x - b.x, a.y - b.y) / g.dist), g.mid);
       setView(clamp({ ...zoomed, x: zoomed.x + mid.x - g.mid.x, y: zoomed.y + mid.y - g.mid.y }));
     } else if (pointers.current.size === 1) {
-      setView((v) => (v.scale > 1 ? clamp({ ...v, x: v.x + cur.x - prev.x, y: v.y + cur.y - prev.y }) : v));
+      setView((v) =>
+        v.scale > 1 ? clamp({ ...v, x: v.x + cur.x - prev.x, y: v.y + cur.y - prev.y }) : v,
+      );
     }
   };
 

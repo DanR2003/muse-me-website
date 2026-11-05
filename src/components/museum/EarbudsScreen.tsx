@@ -19,6 +19,7 @@ export type EarbudsScreenProps = {
   onSelectHanging?: (hanging: Hanging) => void;
   onNextTrack?: () => void;
   onPrevTrack?: () => void;
+  active?: boolean; // the screen is showing (it can stay mounted next to others, e.g. in tabs)
 };
 
 // 9 symmetrical waveform bars
@@ -38,9 +39,11 @@ export function EarbudsScreen({
   onSelectHanging,
   onNextTrack,
   onPrevTrack,
+  active = true,
 }: EarbudsScreenProps) {
-  // Lock theme color to dark navy
+  // Dark navy browser bar while the screen is showing
   useEffect(() => {
+    if (!active) return;
     const meta =
       document.querySelector<HTMLMetaElement>('meta[name="theme-color"]') ??
       (() => {
@@ -54,7 +57,7 @@ export function EarbudsScreen({
     return () => {
       meta.content = prev;
     };
-  }, []);
+  }, [active]);
 
   const handleTap = useCallback(() => {
     onTap();
@@ -79,11 +82,11 @@ export function EarbudsScreen({
           onTap();
         }
       }}
-      className="settle fixed inset-0 z-50 flex h-dvh max-h-dvh select-none flex-col justify-between overflow-hidden bg-[#121626] text-white"
+      className="flex h-full select-none flex-col justify-between overflow-hidden bg-[#121626] text-white"
       style={{ touchAction: "manipulation" }}
     >
       {/* ── Top Bar ── */}
-      <div className="flex w-full items-center justify-between px-5 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <div className="flex w-full items-center justify-between px-5 pt-3">
         <div className="flex items-center gap-2">
           <span className="size-2 rounded-full bg-[#8f9df0] animate-pulse" />
           <span className="text-[11px] font-bold uppercase tracking-widest text-white/50">
@@ -112,9 +115,7 @@ export function EarbudsScreen({
         {/* Active Title Banner */}
         <div className="mb-3 text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#8f9df0]">
-            {activeHanging
-              ? currentPick?.label || "Selected Artwork"
-              : "Room Introduction"}
+            {activeHanging ? currentPick?.label || "Selected Artwork" : "Room Introduction"}
           </p>
           {activeHanging && (
             <h3 className="mt-0.5 max-w-xs truncate text-sm font-bold text-white/90">
@@ -124,7 +125,10 @@ export function EarbudsScreen({
         </div>
 
         {/* 9-bar Periwinkle Waveform */}
-        <div className="flex h-12 items-center justify-center gap-1 sm:h-14 sm:gap-1.5" aria-hidden="true">
+        <div
+          className="flex h-12 items-center justify-center gap-1 sm:h-14 sm:gap-1.5"
+          aria-hidden="true"
+        >
           {BAR_HEIGHTS.map((baseHeight, i) => (
             <span
               key={i}

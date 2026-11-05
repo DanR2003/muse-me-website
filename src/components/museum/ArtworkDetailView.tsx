@@ -11,7 +11,7 @@ export type ArtworkDetailViewProps = {
   speaking: boolean;
   thinking: boolean;
   suggestions: string[];
-  onBack: () => void;
+  onBack?: () => void; // no back button without it
   onSend: (text: string) => void;
   onStop: () => void;
   voiceEnabled: boolean;
@@ -89,31 +89,35 @@ export function ArtworkDetailView({
     "A young woman turns over her shoulder and meets your gaze. Notice how the light on the lips and eyes echoes the earring's gleam.";
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
-      <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        <div className="settle space-y-5">
+    // Fills its container exactly: the speech card takes the space left over (and scrolls inside),
+    // so the questions and the input bar always stay on screen.
+    <div className="flex h-full flex-col bg-white text-gray-900 select-none">
+      <div className="mx-auto flex h-full w-full max-w-md flex-col gap-4 px-6 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div className="settle flex min-h-0 flex-1 flex-col gap-5">
           {/* ── Top Header ── */}
-          <header className="flex items-center gap-3.5 pt-1">
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label="Back to room"
-              className="grid size-10 shrink-0 place-items-center rounded-full bg-gray-100 text-gray-700 transition hover:bg-gray-200 active:scale-95"
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+          <header className="flex shrink-0 items-center gap-3.5 pt-1">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Back to room"
+                className="grid size-10 shrink-0 place-items-center rounded-full bg-gray-100 text-gray-700 transition hover:bg-gray-200 active:scale-95"
               >
-                <path d="M15 18l-6-6 6-6" />
-              </svg>
-            </button>
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M15 18l-6-6 6-6" />
+                </svg>
+              </button>
+            )}
 
             {/* Thumbnail */}
             <button
@@ -141,9 +145,9 @@ export function ArtworkDetailView({
           </header>
 
           {/* ── Speech Card ── */}
-          <section className="rounded-2xl bg-[#f4f2ec] p-5 shadow-xs">
+          <section className="flex min-h-24 flex-col rounded-2xl bg-[#f4f2ec] p-5 shadow-xs">
             {/* Dark Navy Mini-Waveform */}
-            <div className="flex h-4 items-center gap-1" aria-hidden="true">
+            <div className="flex h-4 shrink-0 items-center gap-1" aria-hidden="true">
               {[12, 18, 22, 16, 10].map((h, i) => (
                 <span
                   key={i}
@@ -158,7 +162,7 @@ export function ArtworkDetailView({
               ))}
             </div>
 
-            <p className="mt-3 text-[17px] font-medium leading-relaxed text-gray-900">
+            <p className="mt-3 min-h-0 overflow-y-auto overscroll-contain text-[17px] font-medium leading-relaxed text-gray-900">
               {displayLine}
             </p>
           </section>
@@ -168,7 +172,7 @@ export function ArtworkDetailView({
             <button
               type="button"
               onClick={onPocketMode}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-gray-200 bg-gray-50/80 py-3 px-4 text-xs font-semibold text-gray-700 hover:border-gray-300 hover:bg-gray-100 transition active:scale-[0.98]"
+              className="flex w-full shrink-0 items-center justify-center gap-2 rounded-2xl border-2 border-gray-200 bg-gray-50/80 py-3 px-4 text-xs font-semibold text-gray-700 hover:border-gray-300 hover:bg-gray-100 transition active:scale-[0.98]"
             >
               <span>🎧</span>
               <span>Earbuds in? Turn screen dark (pocket mode)</span>
@@ -176,7 +180,7 @@ export function ArtworkDetailView({
           )}
 
           {/* ── WANT TO GO FURTHER? ── */}
-          <section className="space-y-3 pt-1">
+          <section className="shrink-0 space-y-3 pt-1">
             <h2 className="text-xs font-bold uppercase tracking-wider text-gray-700">
               WANT TO GO FURTHER?
             </h2>
@@ -197,7 +201,7 @@ export function ArtworkDetailView({
         </div>
 
         {/* ── Bottom Input Bar ── */}
-        <footer className="settle border-t border-gray-100 pt-3 pb-1">
+        <footer className="settle shrink-0 border-t border-gray-100 pt-3 pb-1">
           {hint && <p className="mb-2 text-center text-xs text-gray-500">{hint}</p>}
 
           <form
@@ -224,11 +228,7 @@ export function ArtworkDetailView({
                 type="button"
                 onClick={handleMicClick}
                 aria-label={
-                  live?.micOn
-                    ? "Mute microphone"
-                    : voice.listening
-                      ? "Stop listening"
-                      : "Speak"
+                  live?.micOn ? "Mute microphone" : voice.listening ? "Stop listening" : "Speak"
                 }
                 title={live?.micOn ? "Mute mic" : "Unmute mic"}
                 className={`relative grid size-12 shrink-0 place-items-center rounded-full border-2 transition active:scale-95 ${

@@ -8,6 +8,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ChatBar } from "@/components/museum/ChatBar";
 import { RealtimeControls } from "@/components/museum/RealtimeControls";
+import { ArtworkDetailView } from "@/components/museum/ArtworkDetailView";
+import { EarbudsScreen } from "@/components/museum/EarbudsScreen";
+import { RoomEntryView } from "@/components/museum/RoomEntryView";
 import { RoomLocatorView } from "@/components/museum/RoomLocatorView";
 import { AiProfileImport } from "@/components/onboarding/AiProfileImport";
 import { OnboardingQuiz } from "@/components/onboarding/OnboardingQuiz";
@@ -20,6 +23,7 @@ import {
 } from "@/lib/visitor-preferences";
 import { archivedArtworks, artworks, type Artwork } from "@/lib/artworks";
 import { chooseProvider } from "@/lib/ai-provider";
+import { getArtworkPick } from "@/lib/room-picks";
 import { unlockAudio } from "@/lib/voice";
 import { roomHangings } from "@/lib/navigation/guide-room";
 import {
@@ -49,7 +53,11 @@ type Settings = PdrSettings & TourSettings;
 const DEFAULT_SETTINGS: Settings = { ...DEFAULT_PDR_SETTINGS, ...DEFAULT_TOUR_SETTINGS };
 type Mode = "tour" | "calibrate";
 // Before the tour: welcome and preferences, the visitor's own AI's profile, then the room.
-type Stage = "quiz" | "ai-profile" | "room" | "tour";
+// "measure" is the room set-up and tracking tools, off the map tab.
+type Stage = "quiz" | "ai-profile" | "room" | "tour" | "measure";
+// The tour's tabs, swiped through left to right.
+const TABS = ["Map", "Artworks", "Earbuds"] as const;
+const EARBUDS = 2;
 const CATALOGUE = [...artworks, ...archivedArtworks]; // the works the guide knows
 
 export const Route = createFileRoute("/navigation")({
@@ -116,11 +124,19 @@ function Navigation() {
   const [stage, setStage] = useState<Stage>("quiz");
   const quizAnswers = useRef<QuizAnswer[]>([]);
   const visitBegun = useRef(false); // the onboarding already started this visit
+  const [tab, setTab] = useState(0);
+  const slider = useRef<HTMLDivElement>(null);
 
   // Load the saved room and settings once in the browser (not during server rendering).
   useEffect(() => {
-    // For testing: /navigation?step=tour skips the welcome, preferences and room screens.
-    if (new URLSearchParams(window.location.search).get("step") === "tour") setStage("tour");
+    // For testing: /navigation?step=tour skips the welcome, preferences and room screens, and
+    // ?step=measure opens the room set-up.
+    const step = new URLSearchParams(window.location.search).get("step");
+    if (step === "tour") setStage("tour");
+    if (step === "measure") {
+      setMode("calibrate");
+      setStage("measure");
+    }
     const r = loadRoom();
     const s = loadSettings();
     setRoom(r);
@@ -332,12 +348,38 @@ function Navigation() {
   const t = tracker.current;
   const now = performance.now();
   const targets = t ? [...t.targets()].sort((a, b) => a.distance - b.distance) : [];
-  const touring = mode === "tour";
   const status_ = tour.current.status;
   const currentArt =
     status_.kind === "arrived"
       ? (hangings.find((h) => h.art.id === status_.id)?.art ?? null)
       : null;
+
+  // The tabs are one row of full-width panels that scrolls sideways and snaps: swiping and the
+  // tab bar both move it, and the tab shown is read back from where it stopped.
+  const goTab = (i: number) => {
+    const el = slider.current;
+    if (el) el.scrollTo({ left: i * el.clientWidth, behavior: "smooth" });
+  };
+  const onSlide = () => {
+    const el = slider.current;
+    if (!el || !el.clientWidth) return;
+    const i = Math.round(el.scrollLeft / el.clientWidth);
+    if (i !== tab) setTab(i);
+  };
+  const openMeasure = () => {
+    setMode("calibrate");
+    setStage("measure");
+  };
+  const closeMeasure = () => {
+    setMode("tour");
+    setStage("tour");
+    setTab(0); // the tabs come back on the map
+  };
+  // Earbuds mode's tap (and its pause button): stop the guide mid-sentence. The guide carries on
+  // by itself at the next artwork.
+  const hush = () => {
+    if (guide.speaking) guide.stop();
+  };
 
   if (stage === "quiz") return <OnboardingQuiz onComplete={finishQuiz} />;
   if (stage === "ai-profile")
@@ -358,87 +400,220 @@ function Navigation() {
       />
     );
 
+  if (stage === "tour") {
+    const dark = tab === EARBUDS;
+    const at = currentArt ? hangings.find((h) => h.art.id === currentArt.id) : undefined;
+    const live = guide.realtime
+      ? { micOn: guide.micOn, userSpeaking: guide.userSpeaking, toggleMic: guide.toggleMic }
+      : undefined;
+    return (
+      <div
+        className={`fixed inset-0 flex flex-col ${dark ? "bg-[#121626]" : "bg-background"} text-foreground`}
+      >
+        <nav
+          className={`shrink-0 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] ${dark ? "bg-[#121626]" : "bg-background"}`}
+        >
+          <div
+            className={`mx-auto grid max-w-md grid-cols-3 gap-1 rounded-full p-1 text-sm ${dark ? "bg-white/10" : "bg-muted"}`}
+          >
+            {TABS.map((name, i) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => goTab(i)}
+                className={`relative rounded-full py-1.5 transition ${
+                  tab === i
+                    ? dark
+                      ? "bg-white/20 font-medium text-white"
+                      : "bg-background font-medium shadow-sm"
+                    : dark
+                      ? "text-white/60"
+                      : "text-muted-foreground"
+                }`}
+              >
+                {name}
+                {/* At an artwork, while looking at another tab: its details are waiting. */}
+                {i === 1 && currentArt && tab !== 1 && (
+                  <span className="absolute right-3 top-1.5 size-1.5 rounded-full bg-[#8f9df0]" />
+                )}
+              </button>
+            ))}
+          </div>
+        </nav>
+
+        <div
+          ref={slider}
+          onScroll={onSlide}
+          className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {/* 1. The map */}
+          <section className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto">
+            <div className="mx-auto max-w-md px-5 pb-16 pt-2">
+              {visit === "off" ? (
+                <div className="mt-2 space-y-2">
+                  <Button onClick={() => startTour(true)} className="h-11 w-full rounded-full">
+                    Start the tour with voice
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => startTour(false)}
+                    className="h-11 w-full rounded-full"
+                  >
+                    Start the tour without voice
+                  </Button>
+                </div>
+              ) : (
+                <div className="mt-2 flex gap-2">
+                  <Button onClick={() => void start()} className="h-11 flex-1 rounded-full">
+                    {status === "granted" ? "Restart from the start spot" : "Start tracking"}
+                  </Button>
+                  {status === "granted" && (
+                    <Button variant="outline" onClick={backToStart} className="h-11 rounded-full">
+                      Reset
+                    </Button>
+                  )}
+                </div>
+              )}
+              {STATUS_TEXT[status] && (
+                <p className="mt-3 rounded-md bg-muted p-3 text-sm">{STATUS_TEXT[status]}</p>
+              )}
+              {t && (
+                <>
+                  <TourBanner tour={tour.current} tracker={t} now={now} />
+                  <RoomMap
+                    room={room}
+                    tracker={t}
+                    tour={tour.current}
+                    onArtwork={imHere}
+                    onStart={() => imHere("start")}
+                  />
+                  <p className="mt-2 text-xs text-muted-foreground text-pretty">
+                    Is the dot in the wrong place? Tap where you are right now: the start ✕ or an
+                    artwork.
+                  </p>
+                  {visit !== "off" && <GuidePanel guide={guide} artwork={currentArt} />}
+                  {unknown.length > 0 && (
+                    <p className="mt-2 text-xs text-muted-foreground text-pretty">
+                      The guide has no information about {unknown.join(", ")}, so it stays quiet
+                      there. It knows the works of the virtual gallery; use their names in the room
+                      plan.
+                    </p>
+                  )}
+                  {/* Laptop testing without a phone: until the phone's motion sensors deliver data. */}
+                  {!motionSeen && (
+                    <Simulator
+                      tracker={t}
+                      active={simulating}
+                      onToggle={(on) => {
+                        setSimulating(on);
+                        if (on) begin("simulator_start", 0);
+                      }}
+                      onStep={onStep}
+                    />
+                  )}
+                </>
+              )}
+              <div className="mt-8 flex justify-between text-sm text-muted-foreground">
+                <Link to="/" className="underline underline-offset-4">
+                  ← Start page
+                </Link>
+                <button
+                  type="button"
+                  onClick={openMeasure}
+                  className="underline underline-offset-4"
+                >
+                  Measure the room
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* 2. The artworks: the room's overview, or the work the visitor is standing at. */}
+          <section className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto">
+            {currentArt ? (
+              <ArtworkDetailView
+                key={currentArt.id}
+                artwork={currentArt}
+                caption={guide.caption}
+                speaking={guide.speaking}
+                thinking={guide.thinking}
+                suggestions={getArtworkPick(currentArt.id).questions}
+                onSend={(text) => void guide.say(text, currentArt)}
+                onStop={guide.stop}
+                voiceEnabled={guide.voiceEnabled && guide.realtime}
+                {...(live ? { live } : {})}
+                onPocketMode={() => goTab(EARBUDS)}
+              />
+            ) : (
+              <RoomEntryView
+                roomName="GOLDEN AGE"
+                hangings={hangings}
+                caption={guide.caption}
+                speaking={guide.speaking}
+                onSelectArtwork={() => goTab(0)}
+                onPocketMode={() => goTab(EARBUDS)}
+              />
+            )}
+          </section>
+
+          {/* 3. Earbuds mode: the screen can go dark in the pocket. */}
+          <section className="h-full w-full shrink-0 snap-start snap-always overflow-hidden">
+            <EarbudsScreen
+              active={dark}
+              caption={guide.caption}
+              speaking={guide.speaking}
+              paused={false}
+              onPause={hush}
+              onTap={hush}
+              onExit={() => goTab(0)}
+              hangings={hangings}
+              activeHanging={at ?? null}
+            />
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  // "Measure the room": the room plan, calibration walks, tracking settings and the log.
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-md px-5 pb-16 pt-8">
-        <Link to="/" className="text-sm text-muted-foreground underline underline-offset-4">
-          ← Back
-        </Link>
-        <h1 className="mt-4 font-display text-4xl leading-none">Real-life navigation</h1>
+        <button
+          type="button"
+          onClick={closeMeasure}
+          className="text-sm text-muted-foreground underline underline-offset-4"
+        >
+          ← Back to the tour
+        </button>
+        <h1 className="mt-4 font-display text-4xl leading-none">Measure the room</h1>
         <p className="mt-3 text-sm text-muted-foreground text-pretty">
           Stand on the start spot at the near end of the room and face the far wall. Hold the phone
           in your hand, pointing forward. Tap Start, then walk: your position stays on the start
           spot until your first step.
         </p>
 
-        <div className="mt-4 grid grid-cols-2 gap-1 rounded-full bg-muted p-1 text-sm">
-          {(["tour", "calibrate"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setMode(m)}
-              className={`rounded-full py-1.5 ${mode === m ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
-            >
-              {m === "tour" ? "Tour" : "Measure the room"}
-            </button>
-          ))}
+        <div className="mt-4 flex gap-2">
+          <Button onClick={() => void start()} className="h-11 flex-1 rounded-full">
+            {status === "granted" ? "Restart from the start spot" : "Start tracking"}
+          </Button>
+          {status === "granted" && (
+            <Button variant="outline" onClick={backToStart} className="h-11 rounded-full">
+              Reset
+            </Button>
+          )}
         </div>
-
-        {touring && visit === "off" ? (
-          <div className="mt-4 space-y-2">
-            <Button onClick={() => startTour(true)} className="h-11 w-full rounded-full">
-              Start the tour with voice
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => startTour(false)}
-              className="h-11 w-full rounded-full"
-            >
-              Start the tour without voice
-            </Button>
-          </div>
-        ) : (
-          <div className="mt-4 flex gap-2">
-            <Button onClick={() => void start()} className="h-11 flex-1 rounded-full">
-              {status === "granted" ? "Restart from the start spot" : "Start tracking"}
-            </Button>
-            {status === "granted" && (
-              <Button variant="outline" onClick={backToStart} className="h-11 rounded-full">
-                Reset
-              </Button>
-            )}
-          </div>
-        )}
         {STATUS_TEXT[status] && (
           <p className="mt-3 rounded-md bg-muted p-3 text-sm">{STATUS_TEXT[status]}</p>
         )}
 
         {t && (
           <>
-            {touring && <TourBanner tour={tour.current} tracker={t} now={now} />}
             <RoomMap
               room={room}
               tracker={t}
-              tour={touring ? tour.current : undefined}
-              onArtwork={
-                touring ? imHere : calibration.current.phase === "outward" ? arrive : undefined
-              }
-              onStart={touring ? () => imHere("start") : undefined}
+              onArtwork={calibration.current.phase === "outward" ? arrive : undefined}
             />
-            {touring && (
-              <p className="mt-2 text-xs text-muted-foreground text-pretty">
-                Is the dot in the wrong place? Tap where you are right now: the start ✕ or an
-                artwork.
-              </p>
-            )}
-            {touring && visit !== "off" && <GuidePanel guide={guide} artwork={currentArt} />}
-            {touring && unknown.length > 0 && (
-              <p className="mt-2 text-xs text-muted-foreground text-pretty">
-                The guide has no information about {unknown.join(", ")}, so it stays quiet there. It
-                knows the works of the virtual gallery; use their names in the room plan.
-              </p>
-            )}
-            {/* Laptop testing without a phone: until the phone's motion sensors deliver data. */}
             {!motionSeen && (
               <Simulator
                 tracker={t}
@@ -450,89 +625,80 @@ function Navigation() {
                 onStep={onStep}
               />
             )}
-            {/* Everything below is for setting up and debugging: only under "Measure the room". */}
-            {!touring && (
-              <>
-                <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                  <Readout label="State" value={STATE_TEXT[t.state(now)]} wide />
-                  <Readout
-                    label="Steps"
-                    value={`${t.steps}${t.ignoredSteps ? ` (${t.ignoredSteps} ignored while turning)` : ""}`}
-                  />
-                  <Readout
-                    label="Turning"
-                    value={`${Math.round(t.turnRate)}°/s${t.turning ? " · steps paused" : ""}`}
-                  />
-                  <Readout
-                    label="Position"
-                    value={`x ${t.position.x.toFixed(2)} m · y ${t.position.y.toFixed(2)} m`}
-                  />
-                  <Readout
-                    label="Walking direction"
-                    value={
-                      t.heading === null ? "no compass yet" : `${signed(t.heading)}° from forward`
-                    }
-                  />
-                  <Readout
-                    label="Compass"
-                    value={t.compassHeading === null ? "—" : `${Math.round(t.compassHeading)}°`}
-                  />
-                </div>
+            <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+              <Readout label="State" value={STATE_TEXT[t.state(now)]} wide />
+              <Readout
+                label="Steps"
+                value={`${t.steps}${t.ignoredSteps ? ` (${t.ignoredSteps} ignored while turning)` : ""}`}
+              />
+              <Readout
+                label="Turning"
+                value={`${Math.round(t.turnRate)}°/s${t.turning ? " · steps paused" : ""}`}
+              />
+              <Readout
+                label="Position"
+                value={`x ${t.position.x.toFixed(2)} m · y ${t.position.y.toFixed(2)} m`}
+              />
+              <Readout
+                label="Walking direction"
+                value={t.heading === null ? "no compass yet" : `${signed(t.heading)}° from forward`}
+              />
+              <Readout
+                label="Compass"
+                value={t.compassHeading === null ? "—" : `${Math.round(t.compassHeading)}°`}
+              />
+            </div>
 
-                <RoomPanel room={room} onChange={applyRoom} open />
-                <h2 className="mt-6 text-sm font-medium">Artworks</h2>
-                {calibration.current.phase === "outward" && (
-                  <p className="mt-1 text-xs text-muted-foreground text-pretty">
-                    Calibration: walk to an artwork, stand in front of it, and tap "I'm here" next
-                    to it.
-                  </p>
-                )}
-                <ul className="mt-2 divide-y rounded-md border text-sm">
-                  {targets.map((a) => (
-                    <li key={a.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                      <span className="min-w-0">
-                        <span className="block truncate">
-                          {a.name}{" "}
-                          <span className="text-muted-foreground">({side(room, a.id)})</span>
-                        </span>
-                        <span className="block tabular-nums text-xs text-muted-foreground">
-                          {a.distance.toFixed(1)} m · {direction(a.off)}
-                        </span>
-                      </span>
-                      {calibration.current.phase === "outward" && (
-                        <Button size="sm" variant="outline" onClick={() => arrive(a.id)}>
-                          I'm here
-                        </Button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                {calibration.current.phase === "returning" && (
-                  <div className="mt-3 rounded-md bg-muted p-3 text-sm">
-                    <p className="text-pretty">
-                      Saved. Now walk back to the start spot (no need to face the far wall), then
-                      tap:
-                    </p>
-                    <Button className="mt-2 w-full" onClick={backAtStart}>
-                      I'm back at the start
+            <RoomPanel room={room} onChange={applyRoom} open />
+            <h2 className="mt-6 text-sm font-medium">Artworks</h2>
+            {calibration.current.phase === "outward" && (
+              <p className="mt-1 text-xs text-muted-foreground text-pretty">
+                Calibration: walk to an artwork, stand in front of it, and tap "I'm here" next to
+                it.
+              </p>
+            )}
+            <ul className="mt-2 divide-y rounded-md border text-sm">
+              {targets.map((a) => (
+                <li key={a.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                  <span className="min-w-0">
+                    <span className="block truncate">
+                      {a.name} <span className="text-muted-foreground">({side(room, a.id)})</span>
+                    </span>
+                    <span className="block tabular-nums text-xs text-muted-foreground">
+                      {a.distance.toFixed(1)} m · {direction(a.off)}
+                    </span>
+                  </span>
+                  {calibration.current.phase === "outward" && (
+                    <Button size="sm" variant="outline" onClick={() => arrive(a.id)}>
+                      I'm here
                     </Button>
-                  </div>
-                )}
-                {calibration.current.active && (
-                  <CalibrationPanel
-                    recorder={calibration.current}
-                    onFinish={finish}
-                    onUseMeasured={useMeasured}
-                  />
-                )}
-
-                <StepMeter level={t.stepLevel} settings={settings} />
-
-                <SettingsPanel settings={settings} onChange={applySettings} />
-              </>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {calibration.current.phase === "returning" && (
+              <div className="mt-3 rounded-md bg-muted p-3 text-sm">
+                <p className="text-pretty">
+                  Saved. Now walk back to the start spot (no need to face the far wall), then tap:
+                </p>
+                <Button className="mt-2 w-full" onClick={backAtStart}>
+                  I'm back at the start
+                </Button>
+              </div>
+            )}
+            {calibration.current.active && (
+              <CalibrationPanel
+                recorder={calibration.current}
+                onFinish={finish}
+                onUseMeasured={useMeasured}
+              />
             )}
 
-            {/* The log, on both pages: to send back after a test walk. */}
+            <StepMeter level={t.stepLevel} settings={settings} />
+
+            <SettingsPanel settings={settings} onChange={applySettings} />
+
+            {/* The log (of the tour too): to send back after a test walk. */}
             <div className="mt-6 flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{log.current.size} log rows</span>
               <span className="flex gap-2">
@@ -804,9 +970,14 @@ function RoomMap({
         strokeWidth={0.04}
         strokeDasharray="0.1 0.08"
         opacity={0.5}
+        pointerEvents="none"
       />
-      {/* You: a dot with an arrow pointing in the walking direction. */}
-      <g transform={`translate(${sx(p.x)} ${sy(p.y)}) rotate(${heading ?? 0})`}>
+      {/* You: a dot with an arrow pointing in the walking direction. Taps go through the trail and
+          the dot to the start spot or artwork underneath. */}
+      <g
+        transform={`translate(${sx(p.x)} ${sy(p.y)}) rotate(${heading ?? 0})`}
+        pointerEvents="none"
+      >
         {heading !== null && (
           <path d="M0,-0.42 L0.13,-0.16 L-0.13,-0.16 Z" className="fill-primary" />
         )}

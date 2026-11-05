@@ -56,7 +56,9 @@ export function RoomSummaryView({
               Ready for Room {nextRoomNumber}?
             </h1>
             <p className="mt-3 text-base font-normal leading-relaxed text-gray-800">
-              You've explored all featured artworks in Room {currentRoomNumber}. Walk through the archway into <strong className="font-semibold text-gray-950">{nextRoomName}</strong> when you're ready — your guide will introduce the new collection automatically.
+              You've explored all featured artworks in Room {currentRoomNumber}. Walk through the
+              archway into <strong className="font-semibold text-gray-950">{nextRoomName}</strong>{" "}
+              when you're ready — your guide will introduce the new collection automatically.
             </p>
           </section>
 
