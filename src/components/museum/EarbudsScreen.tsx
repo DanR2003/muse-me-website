@@ -3,7 +3,6 @@
 // visitor leaves it by swiping to another tab.
 import { useEffect } from "react";
 import type { Hanging } from "@/lib/museum";
-import { getArtworkPick } from "@/lib/room-picks";
 
 export type EarbudsScreenProps = {
   caption: string;
@@ -50,7 +49,6 @@ export function EarbudsScreen({
   const activeIndex = activeHanging
     ? hangings.findIndex((h) => h.art.id === activeHanging.art.id)
     : -1;
-  const currentPick = activeHanging ? getArtworkPick(activeHanging.art.id) : null;
 
   return (
     <div
@@ -81,7 +79,9 @@ export function EarbudsScreen({
       <div className="flex flex-1 flex-col items-center justify-center px-6 py-1">
         <div className="mb-3 text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#8f9df0]">
-            {currentPick ? currentPick.label : "Room Introduction"}
+            {activeHanging
+              ? `${activeHanging.art.artist} · ${activeHanging.art.year}`
+              : "Room Introduction"}
           </p>
           {activeHanging && (
             <h3 className="mt-0.5 max-w-xs truncate text-sm font-bold text-white/90">

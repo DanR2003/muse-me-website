@@ -26,8 +26,17 @@ import { contextToolResult } from "@/lib/context-tool";
 import { curatorCards, formatCueCards, formatVisit, interestFit } from "@/lib/guide-context";
 import { markPage } from "@/lib/visit-timing";
 import { monitorHeaders, monitorClient, startNewVisit } from "@/lib/guide-monitor-browser";
-import { learnVisitorProfile, resetVisitorProfile } from "@/lib/visitor-profile-browser";
-import { interestKey, profileIsEmpty } from "@/lib/visitor-profile";
+import {
+  learnVisitorProfile,
+  resetVisitorProfile,
+  seedVisitorProfile,
+} from "@/lib/visitor-profile-browser";
+import {
+  interestKey,
+  profileIsEmpty,
+  sanitizeProfile,
+  type VisitorProfile,
+} from "@/lib/visitor-profile";
 import { artworkPosition } from "@/lib/artwork-position";
 import {
   preferredVoiceTransport,
@@ -46,7 +55,11 @@ import {
   subscribeSpeaking,
   waitForSpeechEnd,
 } from "@/lib/voice";
-import { loadPreferences, preferenceSummary } from "@/lib/visitor-preferences";
+import {
+  aiProfileStatement,
+  quizRequests,
+  type VisitorPreferences,
+} from "@/lib/visitor-preferences";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -222,13 +235,6 @@ export function useMuseumGuide(hangings: Hanging[], { realRoom = false } = {}) {
     mounted.current = true;
     memory.current.restore();
     notes.current = memory.current.notes();
-    const savedPrefs = loadPreferences();
-    if (savedPrefs) {
-      const summary = preferenceSummary(savedPrefs);
-      if (summary && !notes.current.includes(summary)) {
-        notes.current.push(summary);
-      }
-    }
     seen.current = hangings
       .filter((h) => memory.current.seen.includes(h.art.id))
       .map((h) => h.art.title);
@@ -312,38 +318,47 @@ export function useMuseumGuide(hangings: Hanging[], { realRoom = false } = {}) {
 
   // Sort what the visitor said into their profile, in the background: the reply doesn't wait.
   // The live voice gets the new profile as soon as it is ready, and every later prompt includes it.
+  // A new profile for this visit (`visit` = the visit it was made for): every later prompt uses
+  // it, the live voice gets it at once, and new interests are researched.
+  const adopt = useCallback(
+    (profile: VisitorProfile, visit: number) => {
+      if (visit !== visitRevision.current || !mounted.current) return;
+      const before = interestKey(memory.current.profile);
+      if (!memory.current.setProfile(profile)) return;
+      monitorClient("profile", "applied", {
+        profile,
+        relayedTo: rt.current ? "realtime" : "classic",
+      });
+      rt.current?.setInstructions(standing());
+      // New interests: find what each work offers for them, one at a time, starting with the
+      // work in front of the visitor, so it's ready before they get there.
+      if (interestKey(profile) === before) return;
+      const order = [...hangings].sort(
+        (a, b) => Number(b.art.id === here.current?.id) - Number(a.art.id === here.current?.id),
+      );
+      void (async () => {
+        for (const h of order) {
+          if (visit !== visitRevision.current || !mounted.current) break;
+          await contextLoop.current?.interests(h.art.id);
+        }
+      })();
+    },
+    [standing, hangings],
+  );
+
   const learn = useCallback(
     (utterance: string) => {
       const visit = visitRevision.current;
-      void learnVisitorProfile({
+      return learnVisitorProfile({
         utterance,
         artworkId: here.current?.id ?? null,
         recent: memory.current.messages.slice(-7, -1),
         profile: memory.current.profile,
       }).then((result) => {
-        if (!result?.changed || visit !== visitRevision.current || !mounted.current) return;
-        const before = interestKey(memory.current.profile);
-        if (!memory.current.setProfile(result.profile)) return;
-        monitorClient("profile", "applied", {
-          profile: result.profile,
-          relayedTo: rt.current ? "realtime" : "classic",
-        });
-        rt.current?.setInstructions(standing());
-        // New interests: find what each work offers for them, one at a time, starting with the
-        // work in front of the visitor, so it's ready before they get there.
-        if (interestKey(result.profile) === before) return;
-        const order = [...hangings].sort(
-          (a, b) => Number(b.art.id === here.current?.id) - Number(a.art.id === here.current?.id),
-        );
-        void (async () => {
-          for (const h of order) {
-            if (visit !== visitRevision.current || !mounted.current) break;
-            await contextLoop.current?.interests(h.art.id);
-          }
-        })();
+        if (result?.changed) adopt(result.profile, visit);
       });
     },
-    [standing, hangings],
+    [adopt],
   );
 
   // Start pressed: a new visit, also on the same device. Nothing from the previous visit carries
@@ -466,7 +481,7 @@ export function useMuseumGuide(hangings: Hanging[], { realRoom = false } = {}) {
               content: t,
               artworkId: here.current?.id ?? null,
             });
-            learn(t);
+            void learn(t);
             markPage({ used_mic: true });
             const voice = rt.current;
             const revision = sceneRevision.current;
@@ -1038,7 +1053,7 @@ export function useMuseumGuide(hangings: Hanging[], { realRoom = false } = {}) {
       contextLoop.current?.beginTurn();
       notes.current.push(q);
       memory.current.addMessage({ role: "user", content: q, artworkId: art?.id ?? null });
-      learn(q);
+      void learn(q);
       const v = rt.current;
       if (!v) monitorClient("conversation", "user", { text: q, artworkId: art?.id ?? null });
       if (v) {
@@ -1126,16 +1141,51 @@ export function useMuseumGuide(hangings: Hanging[], { realRoom = false } = {}) {
     [sayLive, room, stop, standing, syncContext, listen, work, learn, place, realRoom],
   );
 
+  // The onboarding, after beginVisit: the quiz answers go into the visitor profile as they are
+  // (right away here, so the first description already follows them, and on the server, so the
+  // profile AI builds on them). Then the visitor's own AI's description is sorted into the profile
+  // like anything the visitor says.
   const applyPreferences = useCallback(
-    (summary: string) => {
-      if (summary && !notes.current.includes(summary)) {
-        notes.current.push(summary);
-        memory.current.addMessage({ role: "user", content: `Visitor preferences: ${summary}`, artworkId: null });
-        void syncContext().catch(() => {});
-      }
+    (prefs: VisitorPreferences) => {
+      const visit = visitRevision.current;
+      const requests = quizRequests(prefs.quizAnswers);
+      const current = memory.current.profile;
+      adopt(
+        sanitizeProfile({
+          ...current,
+          requests: [...current.requests, ...requests],
+          // No time from this device's clock: the server's profiles, which replace this one, are
+          // only accepted when newer.
+          updatedAt: current.updatedAt,
+        }),
+        visit,
+      );
+      void seedVisitorProfile({ interests: [], requests }, "onboarding quiz").then((server) => {
+        if (server) adopt(server, visit);
+        const own = prefs.aiProfile?.trim();
+        if (own && visit === visitRevision.current) void learn(aiProfileStatement(own));
+      });
     },
-    [syncContext],
+    [adopt, learn],
   );
+
+  // Questions the visitor might ask next about a work: the research AI's suggestions (those for
+  // their interests first), topped up with general ones.
+  const followUps = useCallback((art: Artwork, count = 3): string[] => {
+    const cards = memory.current.cards
+      .filter((c) => c.artworkId === art.id && c.followUp.trim())
+      .reverse(); // newest first
+    const ranked = [...cards.filter((c) => c.interest), ...cards.filter((c) => !c.interest)];
+    const out: string[] = [];
+    for (const q of [
+      ...ranked.map((c) => c.followUp.trim()),
+      `Who was ${art.artist}?`,
+      "What's the story behind this?",
+      "How was this made?",
+    ])
+      if (out.length < count && !out.includes(q)) out.push(q);
+    return out;
+  }, []);
 
   return {
     thinking,
@@ -1154,6 +1204,7 @@ export function useMuseumGuide(hangings: Hanging[], { realRoom = false } = {}) {
     speakReturn,
     say,
     applyPreferences,
+    followUps,
     // realtime voice
     connectRealtime,
     disconnectRealtime,

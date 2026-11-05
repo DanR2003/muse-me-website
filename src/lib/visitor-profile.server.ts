@@ -191,33 +191,61 @@ async function extract(
   }
 }
 
-// Statements of one visit are handled one after another, so each sees the previous update.
-export function learnFromStatement(trace: Trace, request: LearnRequest): Promise<LearnResult> {
+// Updates of one visit are handled one after another, so each sees the previous one.
+function enqueue<T>(visitId: string, work: () => Promise<T>): Promise<T> {
   const store = state();
-  const previous = store.queues.get(trace.visitId) ?? Promise.resolve();
-  const job = previous
-    .catch(() => {})
-    .then(async () => {
-      await store.loaded;
-      const current = store.profiles.get(trace.visitId) ?? sanitizeProfile(request.profile);
-      const result = await extract(trace, request, current);
-      if (result.changed) {
-        store.profiles.delete(trace.visitId); // re-insert as most recent
-        store.profiles.set(trace.visitId, result.profile);
-        persist();
-      }
-      monitorServer(trace, "profile", result.changed ? "updated" : "checked", {
-        statement: request.utterance,
-        artworkId: request.artwork?.id ?? null,
-        status: result.status,
-        artworkSpecific: result.artworkSpecific,
-        profile: result.profile,
-      });
-      return result;
-    });
-  store.queues.set(trace.visitId, job);
+  const previous = store.queues.get(visitId) ?? Promise.resolve();
+  const job = previous.catch(() => {}).then(work);
+  store.queues.set(visitId, job);
   void job.finally(() => {
-    if (store.queues.get(trace.visitId) === job) store.queues.delete(trace.visitId);
+    if (store.queues.get(visitId) === job) store.queues.delete(visitId);
   });
   return job;
+}
+
+function keep(visitId: string, profile: VisitorProfile) {
+  const s = state();
+  s.profiles.delete(visitId); // re-insert as most recent
+  s.profiles.set(visitId, profile);
+  persist();
+}
+
+export function learnFromStatement(trace: Trace, request: LearnRequest): Promise<LearnResult> {
+  return enqueue(trace.visitId, async () => {
+    await state().loaded;
+    const current = state().profiles.get(trace.visitId) ?? sanitizeProfile(request.profile);
+    const result = await extract(trace, request, current);
+    if (result.changed) keep(trace.visitId, result.profile);
+    monitorServer(trace, "profile", result.changed ? "updated" : "checked", {
+      statement: request.utterance,
+      artworkId: request.artwork?.id ?? null,
+      status: result.status,
+      artworkSpecific: result.artworkSpecific,
+      profile: result.profile,
+    });
+    return result;
+  });
+}
+
+// What the visitor said before the tour (the onboarding quiz), added to the profile as it is: no
+// model involved. Queued like statements, so a statement right after it already sees it.
+export function seedProfile(
+  trace: Trace,
+  seed: { interests?: unknown; requests?: unknown; avoid?: unknown },
+  source: string,
+): Promise<VisitorProfile> {
+  return enqueue(trace.visitId, async () => {
+    await state().loaded;
+    const current = state().profiles.get(trace.visitId) ?? emptyProfile();
+    const add = sanitizeProfile(seed);
+    const profile = sanitizeProfile({
+      interests: [...current.interests, ...add.interests],
+      requests: [...current.requests, ...add.requests],
+      avoid: [...current.avoid, ...add.avoid],
+      updatedAt: new Date().toISOString(),
+    });
+    keep(trace.visitId, profile);
+    monitorServer(trace, "profile", "seeded", { source, seed: add, profile });
+    return profile;
+  });
 }

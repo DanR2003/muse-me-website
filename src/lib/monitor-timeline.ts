@@ -424,14 +424,23 @@ export function monitorVisits(events: MonitorEvent[]) {
   return ids
     .map((id) => {
       const timeline = buildMonitorTimeline(events, id);
+      // A visit with a profile but no conversation yet (the onboarding quiz, before the first
+      // artwork) is listed too, from when its profile was set.
+      const profiled = events.filter(
+        (e) =>
+          e.visitId === id &&
+          e.actor === "profile" &&
+          (e.kind === "seeded" || e.kind === "updated"),
+      );
       return {
         id,
         messages: timeline.messages.length,
-        last: timeline.messages.at(-1)?.time || "",
-        first: timeline.messages[0]?.time || "",
+        profiled: profiled.length > 0,
+        last: timeline.messages.at(-1)?.time || profiled.at(-1)?.time || "",
+        first: timeline.messages[0]?.time || profiled[0]?.time || "",
       };
     })
-    .filter((v) => v.messages > 0)
+    .filter((v) => v.messages > 0 || v.profiled)
     .sort((a, b) => Date.parse(b.last) - Date.parse(a.last));
 }
 
@@ -455,9 +464,10 @@ export function monitorProfile(events: MonitorEvent[], visitId: string): Monitor
       profile = sanitizeProfile(data["profile"]);
       firstSeen = {};
       updates = 0;
-    } else if (event.kind === "updated") {
+    } else if (event.kind === "updated" || event.kind === "seeded") {
       profile = sanitizeProfile(data["profile"]);
-      lastStatement = str(data["statement"]);
+      // Seeded: the onboarding quiz, added as it is.
+      lastStatement = event.kind === "seeded" ? `(${str(data["source"])})` : str(data["statement"]);
       updates++;
       for (const entry of [...profile.interests, ...profile.requests, ...profile.avoid])
         firstSeen[entry.topic] ??= event.time;

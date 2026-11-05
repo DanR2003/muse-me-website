@@ -12,6 +12,24 @@ export async function resetVisitorProfile(previousVisitId: string): Promise<void
   }).catch(() => {});
 }
 
+// Add entries to the profile as they are (the onboarding quiz). Returns the server's profile.
+export async function seedVisitorProfile(
+  seed: Pick<VisitorProfile, "interests" | "requests">,
+  source: string,
+): Promise<VisitorProfile | null> {
+  try {
+    const res = await fetch("/api/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...monitorHeaders() },
+      body: JSON.stringify({ action: "seed", source, ...seed }),
+      signal: AbortSignal.timeout(15000),
+    });
+    return res.ok ? sanitizeProfile(await res.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function learnVisitorProfile(request: {
   utterance: string;
   artworkId: string | null;

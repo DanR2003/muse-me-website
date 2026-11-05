@@ -72,18 +72,10 @@ export function ArtworkDetailView({
     void voice.start();
   };
 
-  const defaultQuestions = [
-    "Why was it painted at all?",
-    "What did that colour cost then?",
-    "What else happened that year?",
-  ];
-  const activeQuestions = suggestions.length > 0 ? suggestions.slice(0, 3) : defaultQuestions;
+  const activeQuestions = suggestions.slice(0, 3);
 
-  // One opening line about the work
-  const displayLine =
-    caption.trim() ||
-    artwork.description.split("\n")[0] ||
-    "A young woman turns over her shoulder and meets your gaze. Notice how the light on the lips and eyes echoes the earring's gleam.";
+  // What the guide is saying; before it starts, the first line of the curator's description.
+  const displayLine = caption.trim() || artwork.description.split("\n")[0];
 
   return (
     // Fills its container exactly: the speech card takes the space left over (and scrolls inside),

@@ -15,15 +15,9 @@ import { RoomLocatorView } from "@/components/museum/RoomLocatorView";
 import { AiProfileImport } from "@/components/onboarding/AiProfileImport";
 import { OnboardingQuiz } from "@/components/onboarding/OnboardingQuiz";
 import { useMuseumGuide } from "@/hooks/use-museum-guide";
-import {
-  preferenceSummary,
-  savePreferences,
-  type QuizAnswer,
-  type VisitorPreferences,
-} from "@/lib/visitor-preferences";
+import type { QuizAnswer } from "@/lib/visitor-preferences";
 import { archivedArtworks, artworks, type Artwork } from "@/lib/artworks";
 import { chooseProvider } from "@/lib/ai-provider";
-import { getArtworkPick } from "@/lib/room-picks";
 import { ROOM_LABEL } from "@/config/room";
 import { unlockAudio } from "@/lib/voice";
 import { roomHangings } from "@/lib/navigation/guide-room";
@@ -278,15 +272,13 @@ function Navigation() {
   // Gallery Tour", would wipe them again.
   const finishQuiz = (answers: QuizAnswer[]) => {
     quizAnswers.current = answers;
-    savePreferences({ quizAnswers: answers, aiProfile: null });
     setStage("ai-profile");
   };
   const finishOnboarding = (aiProfile: string | null) => {
-    const prefs: VisitorPreferences = { quizAnswers: quizAnswers.current, aiProfile };
-    savePreferences(prefs);
     guide.beginVisit();
     visitBegun.current = true;
-    guide.applyPreferences(preferenceSummary(prefs));
+    // Into the visitor profile (shown in the AI monitor), which every AI of the guide reads.
+    guide.applyPreferences({ quizAnswers: quizAnswers.current, aiProfile });
     setStage("room");
   };
 
@@ -546,7 +538,7 @@ function Navigation() {
                 caption={guide.caption}
                 speaking={guide.speaking}
                 thinking={guide.thinking}
-                suggestions={getArtworkPick(currentArt.id).questions}
+                suggestions={guide.followUps(currentArt)}
                 onSend={(text) => void guide.say(text, currentArt)}
                 onStop={guide.stop}
                 voiceEnabled={guide.voiceEnabled && guide.realtime}

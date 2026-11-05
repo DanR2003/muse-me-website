@@ -99,10 +99,10 @@ export function RoomEntryView({
           <section className="space-y-3 pt-1">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-gray-800">
-                PICKED FOR YOU
+                IN THIS ROOM
               </h2>
               <p className="text-xs text-gray-500 font-normal mt-0.5">
-                Tailored to your preferences and questions
+                Stop in front of one and your guide starts on it
               </p>
             </div>
 

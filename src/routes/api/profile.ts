@@ -2,7 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { artworks, archivedArtworks } from "@/lib/artworks";
 import { requestTrace } from "@/lib/guide-monitor.server";
-import { getProfile, learnFromStatement, resetProfile } from "@/lib/visitor-profile.server";
+import {
+  getProfile,
+  learnFromStatement,
+  resetProfile,
+  seedProfile,
+} from "@/lib/visitor-profile.server";
 
 const bodySchema = z.discriminatedUnion("action", [
   z.object({
@@ -22,10 +27,17 @@ const bodySchema = z.discriminatedUnion("action", [
       .default([]),
     profile: z.unknown().optional(),
   }),
+  z.object({
+    action: z.literal("seed"),
+    source: z.string().max(40).default("onboarding"),
+    interests: z.unknown().optional(),
+    requests: z.unknown().optional(),
+    avoid: z.unknown().optional(),
+  }),
 ]);
 
 // The visitor profile of the current visit (X-Guide-Visit-Id): reset at the start of a visit,
-// then updated from every visitor statement.
+// seeded with the onboarding quiz, then updated from every visitor statement.
 export const Route = createFileRoute("/api/profile")({
   server: {
     handlers: {
@@ -45,6 +57,10 @@ export const Route = createFileRoute("/api/profile")({
         const data = body.data;
         if (data.action === "reset")
           return Response.json(await resetProfile(trace, data.previousVisitId));
+        if (data.action === "seed")
+          return Response.json(await seedProfile(trace, data, data.source), {
+            headers: { "Cache-Control": "no-store" },
+          });
         const art = [...artworks, ...archivedArtworks].find((a) => a.id === data.artworkId);
         const result = await learnFromStatement(trace, {
           utterance: data.utterance,
