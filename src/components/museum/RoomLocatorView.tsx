@@ -1,8 +1,11 @@
 // RoomLocatorView: the step between setup and the tour. A short "locating" pause, then the room
 // the visitor is in with the works of the room plan, and the start of the tour (with or without
-// voice). The tap on a start button is also what lets the phone play audio and read its sensors.
-import { useEffect, useState } from "react";
-import type { Artwork } from "@/lib/artworks";
+// voice). Supports swiping horizontally between gallery rooms.
+import { useEffect, useRef, useState } from "react";
+import { GALLERY_ROOMS, type RoomDefinition } from "@/config/room";
+import { artworks as activeArtworks, archivedArtworks, type Artwork } from "@/lib/artworks";
+
+const CATALOGUE: Artwork[] = [...activeArtworks, ...archivedArtworks];
 
 export type RoomInfo = {
   number: number;
@@ -14,27 +17,69 @@ type RoomLocatorProps = {
   room: RoomInfo;
   artworks: Artwork[];
   onStart: (voice: boolean) => void;
+  onSelectRoom?: (room: RoomDefinition) => void;
 };
 
-export function RoomLocatorView({ room, artworks, onStart }: RoomLocatorProps) {
+export function RoomLocatorView({
+  room: initialRoom,
+  artworks: initialArtworks,
+  onStart,
+  onSelectRoom,
+}: RoomLocatorProps) {
   const [locating, setLocating] = useState(true);
+  const initialIndex = GALLERY_ROOMS.findIndex((r) => r.label.number === initialRoom.number);
+  const [activeRoomIndex, setActiveRoomIndex] = useState(initialIndex >= 0 ? initialIndex : 0);
+  const carouselRef = useRef<HTMLDivElement>(null);
 
-  // A quick 1.4 s "locating" pause before the room is shown.
+  // A quick 1.2 s "locating" pause before the room is shown.
   useEffect(() => {
-    const timer = setTimeout(() => setLocating(false), 1400);
+    const timer = setTimeout(() => setLocating(false), 1200);
     return () => clearTimeout(timer);
   }, []);
 
+  // Scroll to active room when locator completes
+  useEffect(() => {
+    if (!locating && carouselRef.current) {
+      const el = carouselRef.current;
+      el.scrollTo({ left: activeRoomIndex * el.clientWidth, behavior: "instant" });
+    }
+  }, [locating, activeRoomIndex]);
+
+  const handleScroll = () => {
+    const el = carouselRef.current;
+    if (!el || !el.clientWidth) return;
+    const nextIndex = Math.round(el.scrollLeft / el.clientWidth);
+    if (nextIndex !== activeRoomIndex && nextIndex >= 0 && nextIndex < GALLERY_ROOMS.length) {
+      setActiveRoomIndex(nextIndex);
+      const selected = GALLERY_ROOMS[nextIndex];
+      if (selected && onSelectRoom) {
+        onSelectRoom(selected);
+      }
+    }
+  };
+
+  const scrollToRoom = (index: number) => {
+    const el = carouselRef.current;
+    if (el) {
+      el.scrollTo({ left: index * el.clientWidth, behavior: "smooth" });
+      setActiveRoomIndex(index);
+      const selected = GALLERY_ROOMS[index];
+      if (selected && onSelectRoom) {
+        onSelectRoom(selected);
+      }
+    }
+  };
+
   return (
-    <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
+    <div className="fixed inset-0 flex flex-col bg-background text-foreground select-none overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
         {locating ? (
           /* ── Scanning Animation ── */
           <div className="settle my-auto flex flex-col items-center text-center">
             <div className="relative flex size-28 items-center justify-center">
-              <span className="absolute size-28 animate-ping rounded-full bg-[#1e295d]/10 duration-1000" />
-              <span className="absolute size-20 rounded-full bg-[#1e295d]/15" />
-              <div className="relative grid size-14 place-items-center rounded-full bg-[#1e295d] text-white shadow-lg">
+              <span className="absolute size-28 animate-ping rounded-full bg-primary/20 duration-1000" />
+              <span className="absolute size-20 rounded-full bg-primary/25" />
+              <div className="relative grid size-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg">
                 <svg
                   width="26"
                   height="26"
@@ -51,67 +96,120 @@ export function RoomLocatorView({ room, artworks, onStart }: RoomLocatorProps) {
               </div>
             </div>
 
-            <h2 className="mt-8 text-2xl font-bold tracking-tight text-gray-950">
+            <h2 className="mt-8 font-display text-2xl font-semibold tracking-tight text-foreground">
               Locating your gallery…
             </h2>
-            <p className="mt-2 text-sm text-gray-500 font-normal">Connecting to museum beacons</p>
+            <p className="mt-2 text-sm text-muted-foreground font-normal">
+              Connecting to museum beacons
+            </p>
           </div>
         ) : (
-          /* ── Detected Room ── */
-          <div className="settle my-auto flex flex-col justify-between py-6">
+          /* ── Detected Room & Swipeable Room Selector ── */
+          <div className="settle my-auto flex flex-col justify-between py-4">
             <div className="text-center">
-              <div className="mx-auto inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+              <div className="mx-auto inline-flex items-center gap-2 rounded-full bg-emerald-500/10 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-500/20">
                 <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
                 <span>Gallery beacon detected</span>
               </div>
 
-              <h2 className="mt-6 text-sm font-bold uppercase tracking-wider text-gray-500">
-                You are in Room {room.number}
-              </h2>
-              <h1 className="mt-1 text-3xl font-extrabold uppercase tracking-tight text-gray-950">
-                {room.name}
-              </h1>
-              <p className="mt-3 text-base text-gray-600 font-normal">
-                {artworks.length} artworks on display · {room.period}
-              </p>
+              {/* Room Swipe Navigation Dots */}
+              <div
+                className="mt-4 flex items-center justify-center gap-1.5"
+                aria-label="Room selection dots"
+              >
+                {GALLERY_ROOMS.map((r, idx) => (
+                  <button
+                    key={r.label.number}
+                    type="button"
+                    onClick={() => scrollToRoom(idx)}
+                    aria-label={`Switch to Room ${r.label.number}`}
+                    className={`transition-all ${
+                      idx === activeRoomIndex
+                        ? "h-2 w-7 rounded-full bg-primary"
+                        : "size-2 rounded-full bg-muted hover:bg-muted-foreground/40"
+                    }`}
+                  />
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Swipe left/right to switch rooms</p>
             </div>
 
-            {/* The works of the room plan */}
-            <div className="mt-8 rounded-2xl bg-[#f4f2ec] p-5 text-left">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#1e295d]">
-                Today's Curated Tour
-              </p>
-              <ul className="mt-3 flex flex-col gap-3">
-                {artworks.map((art) => (
-                  <li key={art.id} className="flex items-center gap-3">
-                    <img
-                      src={art.image}
-                      alt=""
-                      className="size-12 shrink-0 rounded-lg bg-gray-100 object-cover"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold leading-tight text-gray-950">{art.title}</p>
-                      <p className="mt-0.5 text-xs text-gray-600">
-                        {art.artist}, {art.year}
+            {/* ── Swipeable Carousel of Rooms ── */}
+            <div
+              ref={carouselRef}
+              onScroll={handleScroll}
+              className="mt-4 flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {GALLERY_ROOMS.map((roomDef) => {
+                const roomArtworks = roomDef.room.artworks
+                  .map((a) =>
+                    CATALOGUE.find(
+                      (c) =>
+                        c.title.toLowerCase() === a.name.toLowerCase() ||
+                        c.id === a.name.toLowerCase(),
+                    ),
+                  )
+                  .filter((a): a is Artwork => Boolean(a));
+
+                return (
+                  <div
+                    key={roomDef.label.number}
+                    className="w-full shrink-0 snap-center snap-always px-1"
+                  >
+                    <div className="text-center">
+                      <h2 className="mt-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        You are in Room {roomDef.label.number}
+                      </h2>
+                      <h1 className="mt-1 font-display text-3xl font-semibold uppercase tracking-tight text-foreground">
+                        {roomDef.label.name}
+                      </h1>
+                      <p className="mt-1 text-sm text-muted-foreground font-normal">
+                        {roomArtworks.length} artworks on display · {roomDef.label.period}
                       </p>
                     </div>
-                  </li>
-                ))}
-              </ul>
+
+                    {/* Curated works card for this room */}
+                    <div className="mt-5 rounded-2xl bg-card border border-border p-4 text-left shadow-xs">
+                      <p className="text-xs font-bold uppercase tracking-wider text-primary">
+                        Room {roomDef.label.number} Collection
+                      </p>
+                      <ul className="mt-3 flex flex-col gap-2.5">
+                        {roomArtworks.map((art) => (
+                          <li key={art.id} className="flex items-center gap-3">
+                            <img
+                              src={art.image}
+                              alt=""
+                              className="size-12 shrink-0 rounded-lg bg-muted object-cover border border-border"
+                            />
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold leading-tight text-foreground truncate">
+                                {art.title}
+                              </p>
+                              <p className="mt-0.5 text-xs text-muted-foreground truncate">
+                                {art.artist}, {art.year}
+                              </p>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="mt-10 flex flex-col gap-3">
+            <div className="mt-8 flex flex-col gap-3">
               <button
                 type="button"
                 onClick={() => onStart(true)}
-                className="w-full rounded-full bg-[#1e295d] py-4 text-center text-lg font-semibold text-white shadow-sm hover:bg-[#151c42] active:scale-[0.98] transition"
+                className="w-full rounded-full bg-primary py-4 text-center text-lg font-medium text-primary-foreground shadow-sm hover:bg-primary/90 active:scale-[0.98] transition"
               >
-                Start Gallery Tour
+                Start Gallery Tour (Hands-Free)
               </button>
               <button
                 type="button"
                 onClick={() => onStart(false)}
-                className="w-full rounded-full border-2 border-gray-200 py-3.5 text-center text-base font-semibold text-gray-700 hover:border-gray-300 hover:bg-gray-50 active:scale-[0.98] transition"
+                className="w-full rounded-full border border-border bg-card py-3.5 text-center text-base font-medium text-foreground hover:bg-muted active:scale-[0.98] transition"
               >
                 Start without voice
               </button>

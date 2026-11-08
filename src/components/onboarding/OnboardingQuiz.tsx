@@ -18,8 +18,8 @@ function hintForStep(step: number): string | null {
 export function OnboardingQuiz({ onComplete }: OnboardingQuizProps) {
   // -1: Welcome Intro, 0..3: Questions
   const [step, setStep] = useState<number>(-1);
-  const [answers, setAnswers] = useState<(QuizAnswer | null)[]>(
-    () => new Array(QUIZ_QUESTIONS.length).fill(null),
+  const [answers, setAnswers] = useState<(QuizAnswer | null)[]>(() =>
+    new Array(QUIZ_QUESTIONS.length).fill(null),
   );
 
   const isIntro = step === -1;
@@ -64,29 +64,30 @@ export function OnboardingQuiz({ onComplete }: OnboardingQuizProps) {
   }, [step]);
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
+    <div className="fixed inset-0 flex flex-col bg-background text-foreground select-none overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-md flex-col px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]">
         {/* ── Screen 0: Welcome Intro ── */}
         {isIntro ? (
           <div className="settle flex flex-1 flex-col justify-between">
             {/* Brand Header */}
             <div className="flex items-center gap-2.5 pt-2">
-              <span className="size-3.5 rounded-full bg-[#1e295d]" aria-hidden="true" />
-              <span className="font-bold tracking-widest text-[#1e295d] text-base">
+              <span className="size-3.5 rounded-full bg-primary" aria-hidden="true" />
+              <span className="font-display font-bold tracking-widest text-primary text-base">
                 WHISPER
               </span>
             </div>
 
             {/* Main Headline & Context */}
             <div className="my-auto">
-              <h1 className="text-4xl font-extrabold tracking-tight text-gray-950 leading-[1.15]">
+              <h1 className="font-display text-4xl leading-[1.15] text-foreground text-balance">
                 Your personal <br />
                 museum guide.
               </h1>
-              <p className="mt-5 text-lg leading-relaxed text-gray-600 font-normal">
-                Tell us what you're interested in, and your guide will adapt explanations to your pace and interests.
+              <p className="mt-5 text-base leading-relaxed text-muted-foreground font-normal">
+                Tell us what you're interested in, and your guide will adapt explanations to your
+                pace and interests.
               </p>
-              <p className="mt-3 text-sm text-gray-400 font-normal">
+              <p className="mt-3 text-sm text-muted-foreground/80 font-normal">
                 Four quick questions · Takes 30 seconds · Change anytime
               </p>
             </div>
@@ -96,7 +97,7 @@ export function OnboardingQuiz({ onComplete }: OnboardingQuizProps) {
               <button
                 type="button"
                 onClick={handleNext}
-                className="w-full rounded-full bg-[#1e295d] py-4 text-center text-lg font-semibold text-white shadow-sm transition hover:bg-[#151c42] active:scale-[0.98]"
+                className="w-full rounded-full bg-primary py-4 text-center text-lg font-medium text-primary-foreground shadow-sm transition hover:bg-primary/90 active:scale-[0.98]"
               >
                 Get Started
               </button>
@@ -112,7 +113,7 @@ export function OnboardingQuiz({ onComplete }: OnboardingQuizProps) {
                   type="button"
                   onClick={handleBack}
                   aria-label="Previous question"
-                  className="grid size-8 place-items-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                  className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <svg
                     width="18"
@@ -136,22 +137,22 @@ export function OnboardingQuiz({ onComplete }: OnboardingQuizProps) {
                         key={i}
                         className={`transition-all duration-200 ${
                           i === step
-                            ? "h-2 w-7 rounded-full bg-[#1e295d]"
+                            ? "h-2 w-7 rounded-full bg-primary"
                             : i < step
-                              ? "size-2 rounded-full bg-[#1e295d]/60"
-                              : "size-2 rounded-full bg-gray-200"
+                              ? "size-2 rounded-full bg-primary/60"
+                              : "size-2 rounded-full bg-muted"
                         }`}
                       />
                     ))}
                   </div>
-                  <span className="text-sm font-medium text-gray-600 tabular-nums">
+                  <span className="text-sm font-medium text-muted-foreground tabular-nums">
                     Step {step + 1} of {QUIZ_QUESTIONS.length}
                   </span>
                 </div>
               </div>
 
               {/* Question Title */}
-              <h2 className="mt-8 text-3xl font-extrabold tracking-tight text-gray-950">
+              <h2 className="mt-8 font-display text-3xl font-semibold tracking-tight text-foreground">
                 {question?.title}
               </h2>
 
@@ -164,10 +165,10 @@ export function OnboardingQuiz({ onComplete }: OnboardingQuizProps) {
                       key={i}
                       type="button"
                       onClick={() => selectOption(i)}
-                      className={`w-full rounded-2xl p-4 text-left text-lg font-medium transition-all duration-150 ${
+                      className={`w-full rounded-2xl p-4 text-left text-base sm:text-lg font-medium transition-all duration-150 ${
                         isSelected
-                          ? "bg-[#1e295d] text-white shadow-md ring-2 ring-[#1e295d]"
-                          : "border-2 border-gray-200 bg-white text-gray-800 hover:border-gray-300 hover:bg-gray-50/50"
+                          ? "bg-primary text-primary-foreground shadow-sm ring-2 ring-primary border-transparent"
+                          : "border border-border bg-card text-foreground hover:border-primary/50 hover:bg-card/90"
                       }`}
                     >
                       {opt}
@@ -177,11 +178,7 @@ export function OnboardingQuiz({ onComplete }: OnboardingQuizProps) {
               </div>
 
               {/* Helper hint */}
-              {hint && (
-                <p className="mt-6 text-sm text-gray-500 font-normal">
-                  {hint}
-                </p>
-              )}
+              {hint && <p className="mt-6 text-sm text-muted-foreground font-normal">{hint}</p>}
             </div>
 
             {/* Next / Finish Button */}
@@ -190,10 +187,10 @@ export function OnboardingQuiz({ onComplete }: OnboardingQuizProps) {
                 type="button"
                 disabled={!selected}
                 onClick={handleNext}
-                className={`w-full rounded-full py-4 text-center text-lg font-semibold transition-all duration-150 ${
+                className={`w-full rounded-full py-4 text-center text-lg font-medium transition-all duration-150 ${
                   selected
-                    ? "bg-[#1e295d] text-white shadow-sm hover:bg-[#151c42] active:scale-[0.98]"
-                    : "cursor-not-allowed bg-gray-200 text-gray-400"
+                    ? "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 active:scale-[0.98]"
+                    : "cursor-not-allowed bg-muted text-muted-foreground"
                 }`}
               >
                 {isLast ? "Finish Setup" : "Continue"}

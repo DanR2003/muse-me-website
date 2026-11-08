@@ -55,33 +55,23 @@ function Index() {
     setStarted(true);
   };
 
-  return started ? (
-    <Museum hangings={hangings} guide={guide} />
-  ) : (
-    <Landing onStart={() => start()} onStartRealtime={() => start(true)} />
-  );
+  return started ? <Museum hangings={hangings} guide={guide} /> : <Landing />;
 }
 
-function Landing({
-  onStart,
-  onStartRealtime,
-}: {
-  onStart: () => void;
-  onStartRealtime: () => void;
-}) {
+function Landing() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <section className="settle mx-auto flex min-h-screen max-w-md flex-col px-6 pb-10 pt-14">
-        <h1 className="mt-16 font-display text-5xl leading-none text-balance">
-          A visit into a virtual gallery.
+        <h1 className="mt-16 font-display text-5xl leading-tight text-balance">
+          Your personal museum guide.
         </h1>
         <p className="mt-5 text-base text-muted-foreground text-pretty">
-          Imagine you are entering a small gallery when clicking on the button below. Explore
-          artworks in a different way than usual.
+          Walk through the gallery hands-free. Put your headphones on and your phone away: your
+          guide automatically talks you through each artwork as you approach it.
         </p>
         <p className="mt-8 text-sm text-muted-foreground">
-          Explore silently with text, or enable voice for a spoken tour. Headphones are recommended
-          for voice.
+          Adapted to your interests, pacing, and curiosity. Headphones recommended for the spoken
+          experience.
         </p>
         <a
           href="/monitor"
@@ -93,19 +83,12 @@ function Landing({
         </a>
         <div className="mt-auto pt-10">
           <Button
-            onClick={onStartRealtime}
-            className="mb-3 h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+            asChild
+            className="h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-base font-semibold shadow-sm"
           >
-            Enter with voice
-          </Button>
-          <Button
-            onClick={onStart}
-            className="h-12 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
-          >
-            Enter without voice<span aria-hidden="true">→</span>
-          </Button>
-          <Button asChild variant="outline" className="mt-3 h-12 w-full rounded-full">
-            <Link to="/navigation">Real-life navigation</Link>
+            <Link to="/navigation">
+              Start museum navigation <span aria-hidden="true">→</span>
+            </Link>
           </Button>
         </div>
       </section>

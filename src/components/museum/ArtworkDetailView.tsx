@@ -1,6 +1,5 @@
 // "Then it is just the talking": the work the visitor is standing at, what the guide says about
-// it, questions to go further, and the bar to ask your own. It goes away when the visitor walks
-// away, so there is no back button.
+// it, questions to go further, and the bar to ask your own. Styled in the warm gallery palette.
 import { useState } from "react";
 import type { Artwork } from "@/lib/artworks";
 import { useVoiceInput } from "@/hooks/use-voice-input";
@@ -80,7 +79,7 @@ export function ArtworkDetailView({
   return (
     // Fills its container exactly: the speech card takes the space left over (and scrolls inside),
     // so the questions and the input bar always stay on screen.
-    <div className="flex h-full flex-col bg-white text-gray-900 select-none">
+    <div className="flex h-full flex-col bg-background text-foreground select-none">
       <div className="mx-auto flex h-full w-full max-w-md flex-col gap-4 px-6 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="settle flex min-h-0 flex-1 flex-col gap-5">
           {/* ── Top Header ── */}
@@ -89,28 +88,28 @@ export function ArtworkDetailView({
             <img
               src={artwork.image}
               alt={artwork.title}
-              className="size-11 shrink-0 rounded-xl border border-gray-200 bg-gray-100 object-cover"
+              className="size-11 shrink-0 rounded-xl border border-border bg-muted object-cover"
             />
 
             {/* Title & Artist */}
             <div className="min-w-0 flex-1">
-              <h1 className="truncate text-lg font-bold text-gray-950 leading-tight">
+              <h1 className="truncate font-display text-lg font-semibold text-foreground leading-tight">
                 {artwork.title}
               </h1>
-              <p className="truncate text-sm text-gray-500 font-medium">
+              <p className="truncate text-sm text-muted-foreground font-medium">
                 {artwork.artist} · {artwork.year}
               </p>
             </div>
           </header>
 
           {/* ── Speech Card ── */}
-          <section className="flex min-h-24 flex-col rounded-2xl bg-[#f4f2ec] p-5 shadow-xs">
-            {/* Dark Navy Mini-Waveform */}
+          <section className="flex min-h-24 flex-col rounded-2xl bg-card border border-border p-5 shadow-xs">
+            {/* Terracotta Mini-Waveform */}
             <div className="flex h-4 shrink-0 items-center gap-1" aria-hidden="true">
               {[12, 18, 22, 16, 10].map((h, i) => (
                 <span
                   key={i}
-                  className="w-[2.5px] rounded-full bg-[#1e295d] transition-all"
+                  className="w-[2.5px] rounded-full bg-primary transition-all"
                   style={{
                     height: `${h}px`,
                     animation: speaking
@@ -121,36 +120,36 @@ export function ArtworkDetailView({
               ))}
             </div>
 
-            <p className="mt-3 min-h-0 overflow-y-auto overscroll-contain text-[17px] font-medium leading-relaxed text-gray-900">
+            <p className="mt-3 min-h-0 overflow-y-auto overscroll-contain text-[17px] font-medium leading-relaxed text-foreground">
               {displayLine}
             </p>
           </section>
 
-          {/* ── Natural Pocket Mode Action ── */}
+          {/* ── Return to Hands-Free Dark Mode ── */}
           {onPocketMode && (
             <button
               type="button"
               onClick={onPocketMode}
-              className="flex w-full shrink-0 items-center justify-center gap-2 rounded-2xl border-2 border-gray-200 bg-gray-50/80 py-3 px-4 text-xs font-semibold text-gray-700 hover:border-gray-300 hover:bg-gray-100 transition active:scale-[0.98]"
+              className="flex w-full shrink-0 items-center justify-center gap-2 rounded-2xl border border-border bg-card/80 py-3 px-4 text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-muted transition active:scale-[0.98]"
             >
               <span>🎧</span>
-              <span>Earbuds in? Turn screen dark (pocket mode)</span>
+              <span>Back to Hands-Free Mode (Dark screen)</span>
             </button>
           )}
 
           {/* ── WANT TO GO FURTHER? ── */}
           <section className="shrink-0 space-y-3 pt-1">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-gray-700">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               WANT TO GO FURTHER?
             </h2>
 
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2.5">
               {activeQuestions.map((q, idx) => (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => handleSend(q)}
-                  className="w-full rounded-full border-2 border-[#1e295d] bg-white py-3.5 px-6 text-left text-[15px] font-semibold text-[#1e295d] transition hover:bg-blue-50/30 active:scale-[0.98]"
+                  className="w-full rounded-full border border-border bg-card py-3 px-5 text-left text-[15px] font-medium text-foreground transition hover:border-primary/60 hover:bg-primary/5 active:scale-[0.98]"
                 >
                   {q}
                 </button>
@@ -160,8 +159,8 @@ export function ArtworkDetailView({
         </div>
 
         {/* ── Bottom Input Bar ── */}
-        <footer className="settle shrink-0 border-t border-gray-100 pt-3 pb-1">
-          {hint && <p className="mb-2 text-center text-xs text-gray-500">{hint}</p>}
+        <footer className="settle shrink-0 border-t border-border pt-3 pb-1">
+          {hint && <p className="mb-2 text-center text-xs text-muted-foreground">{hint}</p>}
 
           <form
             onSubmit={(e) => {
@@ -170,18 +169,18 @@ export function ArtworkDetailView({
             }}
             className="flex items-center gap-2.5"
           >
-            {/* Stop button (circle with small square inside) */}
+            {/* Stop button */}
             <button
               type="button"
               onClick={onStop}
               aria-label="Stop speaking"
               title="Stop speaking"
-              className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-gray-300 bg-white text-gray-900 transition hover:bg-gray-50 active:scale-95"
+              className="grid size-12 shrink-0 place-items-center rounded-full border border-border bg-card text-foreground transition hover:bg-muted active:scale-95"
             >
-              <span className="size-3.5 rounded-xs bg-gray-900" aria-hidden="true" />
+              <span className="size-3.5 rounded-xs bg-foreground" aria-hidden="true" />
             </button>
 
-            {/* Mic button (circle with mic icon inside) */}
+            {/* Mic button */}
             {voiceEnabled && (
               <button
                 type="button"
@@ -190,12 +189,12 @@ export function ArtworkDetailView({
                   live?.micOn ? "Mute microphone" : voice.listening ? "Stop listening" : "Speak"
                 }
                 title={live?.micOn ? "Mute mic" : "Unmute mic"}
-                className={`relative grid size-12 shrink-0 place-items-center rounded-full border-2 transition active:scale-95 ${
+                className={`relative grid size-12 shrink-0 place-items-center rounded-full border transition active:scale-95 ${
                   (live?.userSpeaking && live?.micOn) || voice.listening
-                    ? "border-[#1e295d] bg-[#1e295d] text-white"
+                    ? "border-primary bg-primary text-primary-foreground"
                     : live?.micOn
-                      ? "border-[#1e295d] bg-white text-[#1e295d]"
-                      : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                      ? "border-primary bg-card text-primary"
+                      : "border-border bg-card text-foreground hover:bg-muted"
                 }`}
               >
                 <svg
@@ -224,13 +223,13 @@ export function ArtworkDetailView({
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Type instead…"
                 aria-label="Type your question"
-                className="w-full rounded-full border-2 border-gray-200 bg-white py-3 px-5 text-base sm:text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1e295d] focus:outline-none"
+                className="w-full rounded-full border border-border bg-card py-3 px-5 text-base sm:text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none"
               />
               {draft.trim() && (
                 <button
                   type="submit"
                   aria-label="Send question"
-                  className="absolute right-2 top-1.5 grid size-8 place-items-center rounded-full bg-[#1e295d] text-white hover:bg-[#151c42]"
+                  className="absolute right-2 top-1.5 grid size-8 place-items-center rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
                 >
                   <svg
                     width="14"

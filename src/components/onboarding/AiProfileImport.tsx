@@ -43,33 +43,33 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
   const hasContent = profile.trim().length > 0;
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-white text-gray-900 select-none overflow-y-auto">
+    <div className="fixed inset-0 flex flex-col bg-background text-foreground select-none overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(1.75rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]">
         <div className="settle space-y-6">
           {/* Header */}
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-[#1e295d]">
+            <span className="text-xs font-bold uppercase tracking-wider text-primary">
               Optional Step
             </span>
-            <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-gray-950 leading-tight">
+            <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-foreground leading-tight">
               Already have an AI that knows your style?
             </h1>
-            <p className="mt-2 text-sm text-gray-500 font-normal">
+            <p className="mt-2 text-sm text-muted-foreground font-normal">
               You can import explanation preferences from ChatGPT, Claude, or Gemini.
             </p>
           </div>
 
           {/* COPY PROMPT Card */}
-          <div className="relative rounded-2xl bg-[#f4f2ec] p-5">
+          <div className="relative rounded-2xl bg-card border border-border p-5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-gray-600">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 PROMPT TO COPY
               </span>
               <button
                 type="button"
                 onClick={copyPrompt}
                 aria-label={copied ? "Copied" : "Copy prompt"}
-                className="grid size-9 place-items-center rounded-xl bg-[#1e295d] text-white shadow-sm transition hover:bg-[#151c42] active:scale-95"
+                className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm transition hover:bg-primary/90 active:scale-95"
               >
                 {copied ? (
                   <svg
@@ -102,7 +102,7 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
               </button>
             </div>
 
-            <p className="mt-3 text-base leading-relaxed text-gray-800 font-normal">
+            <p className="mt-3 text-base leading-relaxed text-foreground font-normal">
               {AI_PROFILE_PROMPT}
             </p>
 
@@ -113,7 +113,7 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
             )}
           </div>
 
-          <p className="text-xs leading-relaxed text-gray-400 font-normal">
+          <p className="text-xs leading-relaxed text-muted-foreground font-normal">
             This asks only about how you like topics explained. No personal data leaves your device.
           </p>
 
@@ -126,13 +126,13 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
             onDragLeave={() => setDragOver(false)}
             onDrop={readDroppedFile}
             className={`rounded-2xl border-2 border-dashed p-4 transition-colors ${
-              dragOver ? "border-[#1e295d] bg-blue-50/40" : "border-gray-300 bg-white"
+              dragOver ? "border-primary bg-primary/5" : "border-border bg-card"
             }`}
           >
-            <label className="block text-base font-bold text-gray-900" htmlFor="ai-answer-input">
+            <label className="block text-base font-bold text-foreground" htmlFor="ai-answer-input">
               Paste AI response here
             </label>
-            <p className="mt-0.5 text-xs text-gray-400">or drop a text file</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">or drop a text file</p>
             <textarea
               id="ai-answer-input"
               ref={textareaRef}
@@ -140,7 +140,7 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
               onChange={(e) => setProfile(e.target.value)}
               rows={4}
               placeholder="e.g. Prefers storytelling, clear historical milestones, no jargon..."
-              className="mt-3 w-full resize-none rounded-xl border border-gray-200 bg-gray-50/50 p-3 text-base sm:text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1e295d] focus:bg-white focus:outline-none"
+              className="mt-3 w-full resize-none rounded-xl border border-border bg-background p-3 text-base sm:text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none"
             />
           </div>
         </div>
@@ -151,10 +151,10 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
             type="button"
             disabled={!hasContent}
             onClick={() => onSubmit(profile.trim())}
-            className={`w-full rounded-full py-4 text-center text-lg font-semibold transition-all duration-150 ${
+            className={`w-full rounded-full py-4 text-center text-lg font-medium transition-all duration-150 ${
               hasContent
-                ? "bg-[#1e295d] text-white shadow-sm hover:bg-[#151c42] active:scale-[0.98]"
-                : "cursor-not-allowed bg-gray-200 text-gray-400"
+                ? "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 active:scale-[0.98]"
+                : "cursor-not-allowed bg-muted text-muted-foreground"
             }`}
           >
             Apply Profile
@@ -163,7 +163,7 @@ export function AiProfileImport({ onSubmit, onSkip }: AiProfileImportProps) {
           <button
             type="button"
             onClick={onSkip}
-            className="text-base font-medium text-gray-500 hover:text-gray-800 transition"
+            className="text-base font-medium text-muted-foreground hover:text-foreground transition underline underline-offset-4"
           >
             Skip for now
           </button>

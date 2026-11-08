@@ -50,9 +50,11 @@ type Mode = "tour" | "calibrate";
 // Before the tour: welcome and preferences, the visitor's own AI's profile, then the room.
 // "measure" is the room set-up and tracking tools, off the map tab.
 type Stage = "quiz" | "ai-profile" | "room" | "tour" | "measure";
-// The tour's tabs, swiped through left to right.
-const TABS = ["Map", "Artworks", "Earbuds"] as const;
-const EARBUDS = 2;
+// The tour's tabs, swiped through left to right. Earbuds (hands-free dark mode) is default.
+const TABS = ["Earbuds", "Artworks", "Map"] as const;
+const EARBUDS = 0;
+const ARTWORKS = 1;
+const MAP = 2;
 const CATALOGUE = [...artworks, ...archivedArtworks]; // the works the guide knows
 
 export const Route = createFileRoute("/navigation")({
@@ -94,6 +96,7 @@ const STATE_TEXT: Record<TrackState, string> = {
 
 function Navigation() {
   const [room, setRoom] = useState<RoomPlan>(DEFAULT_ROOM);
+  const [roomLabel, setRoomLabel] = useState(ROOM_LABEL);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const tracker = useRef<DeadReckoning | null>(null);
   const log = useRef(new NavigationLog());
@@ -366,7 +369,8 @@ function Navigation() {
   const closeMeasure = () => {
     setMode("tour");
     setStage("tour");
-    setTab(0); // the tabs come back on the map
+    setTab(MAP); // the tabs come back on the map
+    setTimeout(() => goTab(MAP), 50);
   };
   // Earbuds mode's tap (and its pause button): stop the guide mid-sentence. The guide carries on
   // by itself at the next artwork. The visitor leaves earbuds mode by swiping.
@@ -385,11 +389,16 @@ function Navigation() {
   if (stage === "room")
     return (
       <RoomLocatorView
-        room={ROOM_LABEL}
+        room={roomLabel}
         artworks={hangings.map((h) => h.art)}
+        onSelectRoom={(selected) => {
+          applyRoom(parseRoom(JSON.stringify(selected.room)));
+          setRoomLabel(selected.label);
+        }}
         onStart={(voice) => {
           startTour(voice);
           setStage("tour");
+          setTab(EARBUDS);
         }}
       />
     );
@@ -402,10 +411,10 @@ function Navigation() {
       : undefined;
     return (
       <div
-        className={`fixed inset-0 flex flex-col ${dark ? "bg-[#121626]" : "bg-background"} text-foreground`}
+        className={`fixed inset-0 flex flex-col ${dark ? "bg-[#1d1916]" : "bg-background"} text-foreground`}
       >
         <nav
-          className={`shrink-0 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] ${dark ? "bg-[#121626]" : "bg-background"}`}
+          className={`shrink-0 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] ${dark ? "bg-[#1d1916]" : "bg-background"}`}
         >
           <div
             className={`mx-auto grid max-w-md grid-cols-3 gap-1 rounded-full p-1 text-sm ${dark ? "bg-white/10" : "bg-muted"}`}
@@ -419,16 +428,16 @@ function Navigation() {
                   tab === i
                     ? dark
                       ? "bg-white/20 font-medium text-white"
-                      : "bg-background font-medium shadow-sm"
+                      : "bg-card font-medium shadow-xs text-foreground"
                     : dark
-                      ? "text-white/60"
-                      : "text-muted-foreground"
+                      ? "text-white/60 hover:text-white"
+                      : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {name}
                 {/* At an artwork, while looking at another tab: its details are waiting. */}
-                {i === 1 && currentArt && tab !== 1 && (
-                  <span className="absolute right-3 top-1.5 size-1.5 rounded-full bg-[#8f9df0]" />
+                {i === ARTWORKS && currentArt && tab !== ARTWORKS && (
+                  <span className="absolute right-3 top-1.5 size-1.5 rounded-full bg-primary" />
                 )}
               </button>
             ))}
@@ -440,7 +449,65 @@ function Navigation() {
           onScroll={onSlide}
           className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {/* 1. The map */}
+          {/* 1. Earbuds mode: default hands-free dark screen */}
+          <section className="h-full w-full shrink-0 snap-start snap-always overflow-hidden">
+            <EarbudsScreen
+              active={dark}
+              caption={guide.caption}
+              speaking={guide.speaking}
+              onStop={hush}
+              roomNumber={roomLabel.number}
+              roomName={roomLabel.name}
+              hangings={hangings}
+              activeHanging={at ?? null}
+              onViewLightMode={() => goTab(ARTWORKS)}
+              onSelectArtwork={(h) => {
+                const wallH = hangings.find((x) => x.art.id === h.art.id);
+                if (wallH) {
+                  guide.approach(wallH.art);
+                  guide.warmUp(wallH.art);
+                  void guide.describe(wallH.art);
+                }
+                goTab(ARTWORKS);
+              }}
+            />
+          </section>
+
+          {/* 2. The artworks: the room's overview, or the work the visitor is standing at */}
+          <section className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto">
+            {currentArt ? (
+              <ArtworkDetailView
+                key={currentArt.id}
+                artwork={currentArt}
+                caption={guide.caption}
+                speaking={guide.speaking}
+                thinking={guide.thinking}
+                suggestions={guide.followUps(currentArt)}
+                onSend={(text) => void guide.say(text, currentArt)}
+                onStop={guide.stop}
+                voiceEnabled={guide.voiceEnabled && guide.realtime}
+                {...(live ? { live } : {})}
+                onPocketMode={() => goTab(EARBUDS)}
+              />
+            ) : (
+              <RoomEntryView
+                roomNumber={roomLabel.number}
+                roomName={roomLabel.name}
+                hangings={hangings}
+                caption={guide.caption}
+                speaking={guide.speaking}
+                onSelectArtwork={(h) => {
+                  guide.approach(h.art);
+                  guide.warmUp(h.art);
+                  void guide.describe(h.art);
+                  goTab(MAP);
+                }}
+                onPocketMode={() => goTab(EARBUDS)}
+              />
+            )}
+          </section>
+
+          {/* 3. The map */}
           <section className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto">
             <div className="mx-auto max-w-md px-5 pb-16 pt-2">
               {visit === "off" ? (
@@ -527,49 +594,6 @@ function Navigation() {
                 </button>
               </div>
             </div>
-          </section>
-
-          {/* 2. The artworks: the room's overview, or the work the visitor is standing at. */}
-          <section className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto">
-            {currentArt ? (
-              <ArtworkDetailView
-                key={currentArt.id}
-                artwork={currentArt}
-                caption={guide.caption}
-                speaking={guide.speaking}
-                thinking={guide.thinking}
-                suggestions={guide.followUps(currentArt)}
-                onSend={(text) => void guide.say(text, currentArt)}
-                onStop={guide.stop}
-                voiceEnabled={guide.voiceEnabled && guide.realtime}
-                {...(live ? { live } : {})}
-                onPocketMode={() => goTab(EARBUDS)}
-              />
-            ) : (
-              <RoomEntryView
-                roomNumber={ROOM_LABEL.number}
-                roomName={ROOM_LABEL.name}
-                hangings={hangings}
-                caption={guide.caption}
-                speaking={guide.speaking}
-                onSelectArtwork={() => goTab(0)}
-                onPocketMode={() => goTab(EARBUDS)}
-              />
-            )}
-          </section>
-
-          {/* 3. Earbuds mode: the screen can go dark in the pocket. */}
-          <section className="h-full w-full shrink-0 snap-start snap-always overflow-hidden">
-            <EarbudsScreen
-              active={dark}
-              caption={guide.caption}
-              speaking={guide.speaking}
-              onStop={hush}
-              roomNumber={ROOM_LABEL.number}
-              roomName={ROOM_LABEL.name}
-              hangings={hangings}
-              activeHanging={at ?? null}
-            />
           </section>
         </div>
       </div>
