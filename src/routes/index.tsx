@@ -11,7 +11,7 @@ import { Research } from "@/components/site/Research";
 import { FinalCta, Museums, SiteFooter } from "@/components/site/Closing";
 import temeraire from "@/assets/site-fighting-temeraire-1920.jpg.asset.json";
 
-const TITLE = "Muse Me — There’s more to every artwork";
+const TITLE = "Whisper — There’s more to every artwork";
 const DESCRIPTION =
   "A museum companion that introduces the works worth seeing, tells their stories and answers your questions, by voice or text, at your own pace.";
 

@@ -67,7 +67,7 @@ export function SiteHeader() {
       }`}
     >
       <div className="mx-auto flex h-16 max-w-[1320px] items-center justify-between px-5 sm:px-8 lg:h-[72px]">
-        <a href="#top" aria-label="Muse Me, back to the top" className="rounded-sm">
+        <a href="#top" aria-label="Whisper, back to the top" className="rounded-sm">
           <Wordmark />
         </a>
 
