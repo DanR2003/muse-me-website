@@ -190,7 +190,7 @@ export function SiteFooter() {
           <div className="md:col-span-5">
             <Wordmark light />
             <p className="mt-5 max-w-sm text-[14px] leading-relaxed">
-              An interactive museum companion. Whisper is a prototype in development and is not yet
+              An interactive museum companion. Muse Me is a prototype in development and is not yet
               available in any museum.
             </p>
           </div>

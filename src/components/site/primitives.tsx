@@ -165,7 +165,7 @@ export function Arrow({ down = false }: { down?: boolean }) {
   );
 }
 
-// The wordmark, as the app's onboarding shows it.
+// The wordmark.
 export function Wordmark({ light = false }: { light?: boolean }) {
   return (
     <span className="inline-flex items-center gap-2.5">
@@ -176,7 +176,7 @@ export function Wordmark({ light = false }: { light?: boolean }) {
       <span
         className={`font-display text-[15px] font-semibold tracking-[0.24em] ${light ? "text-paper" : "text-night"}`}
       >
-        WHISPER
+        MUSE ME
       </span>
     </span>
   );
