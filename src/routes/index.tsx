@@ -1,19 +1,14 @@
-// The product website: what the companion is, why, and the app itself to try.
-// The app's visitor flow lives at /navigation; the original start page is at /gallery.
+// The product website. The app itself is published separately (see APP_URL).
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect } from "react";
+import starry from "@/assets/art-starry-night.jpg";
 import { SiteHeader } from "@/components/site/SiteHeader";
-import { Hero } from "@/components/site/Hero";
-import { Idea } from "@/components/site/Idea";
-import { ExperienceDemo } from "@/components/site/ExperienceDemo";
-import { Difference } from "@/components/site/Difference";
-import { Research } from "@/components/site/Research";
-import { FinalCta, Museums, SiteFooter } from "@/components/site/Closing";
-import temeraire from "@/assets/site-fighting-temeraire-1920.jpg.asset.json";
+import { Story } from "@/components/site/Story";
+import { FinalCta, HowItWorks, Museums, SiteFooter, Why } from "@/components/site/Sections";
 
 const TITLE = "Whisper — There’s more to every artwork";
 const DESCRIPTION =
-  "A museum companion that introduces the works worth seeing, tells their stories and answers your questions, by voice or text, at your own pace.";
+  "A museum guide you can talk to. It tells you about the painting in front of you and answers whatever you ask, out loud or in writing.";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -22,38 +17,36 @@ export const Route = createFileRoute("/")({
       { name: "description", content: DESCRIPTION },
       // The website, unlike the app, lets visitors zoom.
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "theme-color", content: "#f3eee5" },
+      { name: "theme-color", content: "#11100e" },
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
-      { property: "og:image", content: temeraire.url },
+      { property: "og:image", content: starry },
     ],
-    links: [{ rel: "preload", as: "image", href: temeraire.url }],
+    links: [{ rel: "preload", as: "image", href: starry }],
   }),
   component: Website,
 });
 
 function Website() {
-  // Smooth scrolling to the sections, for the website only (the app's screens scroll their own way).
+  // Smooth scrolling and the dark page colour, for the website only.
   useEffect(() => {
     document.documentElement.classList.add("site");
     return () => document.documentElement.classList.remove("site");
   }, []);
 
   return (
-    <div className="min-h-screen bg-paper text-night antialiased">
+    <div className="min-h-screen bg-ink text-bone antialiased">
       <a
-        href="#experience"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-night focus:px-4 focus:py-2 focus:text-paper"
+        href="#how"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-bone focus:px-4 focus:py-2 focus:text-ink"
       >
-        Skip to the interactive demo
+        Skip to how it works
       </a>
       <SiteHeader />
       <main>
-        <Hero />
-        <Idea />
-        <ExperienceDemo />
-        <Difference />
-        <Research />
+        <Story />
+        <HowItWorks />
+        <Why />
         <Museums />
         <FinalCta />
       </main>

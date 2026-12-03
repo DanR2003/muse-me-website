@@ -1,5 +1,8 @@
 // Small building blocks shared by the website's sections.
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+// The live app, where visitors try Whisper for real.
+export const APP_URL = "https://muse-me-audio.lovable.app/";
 
 // Fades content in once it scrolls into view. Rendered visible on the server and for anything
 // already on screen, so nothing flashes and the page reads fine without JavaScript.
@@ -45,101 +48,53 @@ export function Reveal({
   );
 }
 
-// A phone that holds the app's real screens. The screen is drawn at a phone's size (360 × 740)
-// and scaled with --phone-scale, so the app's layout is exactly what visitors see on a phone.
-export function PhoneFrame({
-  children,
+// A real screenshot of the app, in a plain phone outline.
+export function Phone({
+  src,
+  alt,
   className = "",
-  label,
-  scale = "0.86",
-  inert = false,
-  dark = false,
+  priority = false,
 }: {
-  children: ReactNode;
+  src: string;
+  alt: string;
   className?: string;
-  label?: string;
-  scale?: string; // a CSS value, so it can come from a responsive custom property
-  inert?: boolean; // a picture of the app rather than something to use
-  dark?: boolean;
+  priority?: boolean;
 }) {
-  const W = 360;
-  const H = 740;
-  const style = { "--s": scale } as CSSProperties;
   return (
     <div
-      className={`relative shrink-0 ${className}`}
-      style={{
-        ...style,
-        width: `calc(${W + 20}px * var(--s))`,
-        height: `calc(${H + 20}px * var(--s))`,
-      }}
-      {...(label ? { role: "group", "aria-label": label } : {})}
-      {...(inert ? { inert: true, "aria-hidden": true } : {})}
+      className={`rounded-[2.4rem] bg-[#0b0a09] p-[7px] shadow-[0_50px_90px_-40px_rgb(0_0_0/0.75),0_0_0_1px_rgb(255_255_255/0.08)] ${className}`}
     >
-      <div
-        className="absolute left-0 top-0 origin-top-left rounded-[46px] bg-night-deep p-[10px] shadow-[0_40px_80px_-30px_rgb(29_25_22/0.55),0_0_0_1px_rgb(255_255_255/0.06)_inset]"
-        style={{ width: W + 20, height: H + 20, transform: "scale(var(--s))" }}
-      >
-        <div
-          className={`phone-screen relative h-full w-full overflow-hidden rounded-[36px] ${dark ? "bg-night" : "bg-background"}`}
-        >
-          {children}
-        </div>
-      </div>
+      <img
+        src={src}
+        alt={alt}
+        width={780}
+        height={1688}
+        loading={priority ? "eager" : "lazy"}
+        decoding="async"
+        className="block h-auto w-full rounded-[2rem] bg-bone"
+      />
     </div>
   );
-}
-
-// A numbered marker on a painting, like the keyed details in an exhibition catalogue.
-export function Pin({
-  n,
-  x,
-  y,
-  label,
-  className = "",
-}: {
-  n: number | string;
-  x: number; // percent from the left of the image
-  y: number; // percent from the top
-  label: string;
-  className?: string;
-}) {
-  return (
-    <span
-      className={`site-pin absolute grid size-7 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-paper/80 bg-night/70 text-[11px] font-semibold text-paper backdrop-blur-[2px] ${className}`}
-      style={{ left: `${x}%`, top: `${y}%` }}
-      aria-label={label}
-      title={label}
-      role="img"
-    >
-      {n}
-    </span>
-  );
-}
-
-export function Label({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <p className={`site-label text-stone ${className}`}>{children}</p>;
 }
 
 type ButtonProps = {
   href: string;
   children: ReactNode;
-  variant?: "solid" | "ghost" | "light";
+  variant?: "ember" | "outline-light" | "dark" | "outline-dark";
   className?: string;
-  external?: boolean;
 };
 
-// Links styled as buttons: every action on the site goes somewhere real.
-export function SiteButton({ href, children, variant = "solid", className = "" }: ButtonProps) {
+export function SiteButton({ href, children, variant = "ember", className = "" }: ButtonProps) {
   const styles = {
-    solid: "bg-night text-paper hover:bg-clay focus-visible:bg-clay",
-    ghost: "border border-night/25 text-night hover:border-night hover:bg-night hover:text-paper",
-    light: "bg-paper text-night hover:bg-white",
+    ember: "bg-ember text-white hover:bg-ember-soft",
+    "outline-light": "border border-bone/25 text-bone hover:border-bone/70",
+    dark: "bg-ink text-bone hover:bg-ember",
+    "outline-dark": "border border-ink/20 text-ink hover:border-ink/60",
   }[variant];
   return (
     <a
       href={href}
-      className={`group inline-flex h-12 items-center justify-center gap-2.5 rounded-full px-6 text-[15px] font-semibold transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-clay ${styles} ${className}`}
+      className={`group inline-flex h-12 items-center justify-center gap-2.5 rounded-full px-6 text-[15px] font-semibold transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ember ${styles} ${className}`}
     >
       {children}
     </a>
@@ -165,46 +120,16 @@ export function Arrow({ down = false }: { down?: boolean }) {
   );
 }
 
-// The wordmark, as the app's onboarding shows it.
-export function Wordmark({ light = false }: { light?: boolean }) {
+// The wordmark, as the app shows it.
+export function Wordmark({ dark = false }: { dark?: boolean }) {
   return (
     <span className="inline-flex items-center gap-2.5">
+      <span className="size-2.5 rounded-full bg-ember" aria-hidden="true" />
       <span
-        className={`size-2.5 rounded-full ${light ? "bg-clay-light" : "bg-clay"}`}
-        aria-hidden="true"
-      />
-      <span
-        className={`font-display text-[15px] font-semibold tracking-[0.24em] ${light ? "text-paper" : "text-night"}`}
+        className={`font-display text-[15px] font-semibold tracking-[0.22em] ${dark ? "text-ink" : "text-bone"}`}
       >
         WHISPER
       </span>
     </span>
-  );
-}
-
-// The catalogue line under a reproduction.
-export function Caption({
-  artist,
-  title,
-  year,
-  where,
-  light = false,
-  className = "",
-}: {
-  artist: string;
-  title: string;
-  year: string;
-  where?: string;
-  light?: boolean;
-  className?: string;
-}) {
-  return (
-    <figcaption
-      className={`text-[12px] leading-relaxed ${light ? "text-paper/70" : "text-stone"} ${className}`}
-    >
-      <span className={light ? "text-paper" : "text-night"}>{artist}</span>,{" "}
-      <em className="font-display italic">{title}</em>, {year}
-      {where ? <> · {where}</> : null}
-    </figcaption>
   );
 }

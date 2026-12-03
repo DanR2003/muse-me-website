@@ -101,9 +101,11 @@ const WHERE = { left: "on your left", center: "straight ahead", right: "on your 
 export const WELCOME_TEXT =
   "Welcome to the museum. Tap any work to see it more closely and hear about it, and feel free to ask me a question at any time, or tell me your preferences, I will tell you what could be most interesting for you.";
 const WELCOME_CLIP = "/welcome.mp3";
-// The welcome in a real room (/navigation): see lib/welcome.ts.
-import { WELCOME_ROOM_CLIP, WELCOME_ROOM_TEXT } from "@/lib/welcome";
-export { WELCOME_ROOM_CLIP, WELCOME_ROOM_TEXT };
+// The welcome in a real room (/navigation), where visitors walk up to the works: this text,
+// recorded as public/welcome-room.wav with the app's TTS voice (re-record it if you change it).
+export const WELCOME_ROOM_TEXT =
+  "Welcome to the museum. Follow the map to a work and stop in front of it, and I will tell you about it. Feel free to ask me a question at any time, or tell me your preferences, I will tell you what could be most interesting for you.";
+export const WELCOME_ROOM_CLIP = "/welcome-room.wav";
 function fallbackReturn(hangings: Hanging[], seen: string[], realRoom: boolean) {
   const next = hangings.find((h) => !seen.includes(h.art.title));
   return next

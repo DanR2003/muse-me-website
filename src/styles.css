@@ -31,16 +31,15 @@
   --color-ink: var(--ink);
   --color-ink-foreground: var(--ink-foreground);
   --font-display: "Fraunces", serif;
-  /* The product website: an exhibition-catalogue palette drawn from the app's warm gallery theme. */
-  --color-paper: #f3eee5;
-  --color-paper-deep: #e9e1d3;
-  --color-night: #1d1916;
-  --color-night-deep: #161311;
-  --color-stone: #7d7469;
-  --color-stone-light: #b7ad9f;
-  --color-clay: #a4482a;
-  --color-clay-light: #e27d52;
-  --color-rule: #d8cfbf;
+  /* The product website: a dark gallery with the app's warm paper and orange. */
+  --color-ink: #11100e;
+  --color-ink-soft: #1a1815;
+  --color-bone: #f2ede4;
+  --color-bone-deep: #e7e0d4;
+  --color-ash: #8f877c;
+  --color-ember: #e0602f;
+  --color-ember-soft: #f08a5d;
+  --color-line: #d9d1c4;
   --font-sans: "Manrope", sans-serif;
 }
 
@@ -98,25 +97,11 @@
 @utility eyebrow { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.28em; }
 
 /* ── Product website ───────────────────────────────────────────────────────────────────── */
-html.site { scroll-behavior: smooth; scroll-padding-top: 5rem; }
+html.site { scroll-behavior: smooth; scroll-padding-top: 4.5rem; background: var(--color-ink); }
 @media (prefers-reduced-motion: reduce) { html.site { scroll-behavior: auto; } }
-.site-display {
-  font-family: var(--font-display);
-  font-variation-settings: "opsz" 144, "SOFT" 30;
-  font-weight: 330;
-  letter-spacing: -0.022em;
-}
-.site-display em { font-style: italic; font-weight: 300; }
-.site-figure { font-family: var(--font-display); font-variation-settings: "opsz" 144; font-weight: 300; letter-spacing: -0.03em; font-feature-settings: "lnum", "tnum"; }
-.site-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.2em; }
+.site-h { font-family: var(--font-sans); font-weight: 600; letter-spacing: -0.035em; line-height: 1.02; text-wrap: balance; }
 .site-reveal { transition: opacity .9s cubic-bezier(.2,.7,.2,1), transform .9s cubic-bezier(.2,.7,.2,1); }
-.site-reveal[data-hidden="true"] { opacity: 0; transform: translateY(18px); }
+.site-reveal[data-hidden="true"] { opacity: 0; transform: translateY(16px); }
 @media (prefers-reduced-motion: reduce) { .site-reveal, .site-reveal[data-hidden="true"] { transition: none; opacity: 1; transform: none; } }
 .site-link { background-image: linear-gradient(currentColor, currentColor); background-size: 0% 1px; background-position: 0 100%; background-repeat: no-repeat; transition: background-size .35s ease; }
 .site-link:hover, .site-link:focus-visible { background-size: 100% 1px; }
-/* The phone frame contains the app's full-screen (position: fixed) views. */
-.phone-screen { transform: translateZ(0); contain: layout paint; }
-@keyframes site-pin { 0%, 100% { box-shadow: 0 0 0 0 rgb(243 238 229 / .55); } 50% { box-shadow: 0 0 0 7px rgb(243 238 229 / 0); } }
-.site-pin { animation: site-pin 2.6s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .site-pin { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .phone-screen * { animation: none !important; } }
