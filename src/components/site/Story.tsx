@@ -168,7 +168,7 @@ export function Story() {
 
         {QUESTIONS.map((item, i) => (
           <Block key={item.q}>
-            <div>
+            <div className="lg:max-w-[27rem]">
               <p className="inline-block rounded-[1.4rem] border border-bone/20 px-5 py-3 text-[17px] font-medium leading-snug">
                 {item.q}
               </p>
