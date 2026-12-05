@@ -33,19 +33,20 @@ function canUseWebGL() {
 // The picture shown before the 3D scene loads, and instead of it where WebGL is unavailable.
 function FlatPainting() {
   return (
-    <div className="absolute inset-x-0 top-[9%] flex justify-center px-[8%] lg:inset-y-0 lg:left-1/2 lg:right-0 lg:top-0 lg:items-center lg:px-[6%]">
+    <div className="absolute inset-0 flex items-center justify-center px-[10%] pb-4 pt-16 lg:left-1/2 lg:px-[6%] lg:py-0">
       <img
         src={starry}
         alt=""
         width={1600}
         height={1275}
-        className="w-full max-w-[640px] shadow-[0_40px_80px_-30px_rgb(0_0_0/0.8)] lg:[transform:perspective(1600px)_rotateY(-16deg)]"
+        className="max-h-full w-auto max-w-full shadow-[0_40px_80px_-30px_rgb(0_0_0/0.8)] lg:max-h-none lg:w-full lg:max-w-[640px] lg:[transform:perspective(1600px)_rotateY(-16deg)]"
       />
     </div>
   );
 }
 
-// A block of text the size of the window. On phones the text sits low, under the painting.
+// One step of the story. On wide screens it fills the window beside the painting; on phones it
+// sits below the painting, which keeps its own area at the top of the screen.
 function Block({
   children,
   id,
@@ -59,12 +60,11 @@ function Block({
     <section
       id={id}
       aria-labelledby={labelledBy}
-      className="relative flex min-h-svh items-end pb-14 pt-24 lg:items-center lg:pb-0"
+      data-step=""
+      className="relative min-h-[62svh] pb-14 pt-7 lg:flex lg:min-h-svh lg:items-center lg:py-0"
     >
       <div className="mx-auto w-full max-w-[1320px] px-5 sm:px-8">
-        <div className="max-w-[34rem] max-lg:rounded-2xl max-lg:bg-ink/75 max-lg:p-5 max-lg:backdrop-blur-sm">
-          {children}
-        </div>
+        <div className="max-w-[34rem]">{children}</div>
       </div>
     </section>
   );
@@ -95,12 +95,23 @@ export function Story() {
     const onMotion = () => setStill(motion.matches);
     motion.addEventListener("change", onMotion);
 
-    // How far through the blocks the reader is: 0 at the top, 4 at the village.
+    // How far through the steps the reader is: 0 at the top, 4 at the village. A step is
+    // reached when its top meets the painting's lower edge on phones, or the window's top.
     const el = wrap.current;
     const onScroll = () => {
       if (!el) return;
-      const top = el.getBoundingClientRect().top;
-      progress.current = Math.min(4, Math.max(0, -top / window.innerHeight));
+      const stage = el.firstElementChild as HTMLElement | null;
+      const anchor = window.innerWidth >= 1024 ? 0 : (stage?.offsetHeight ?? 0);
+      const tops = [...el.querySelectorAll<HTMLElement>("[data-step]")].map(
+        (b) => b.getBoundingClientRect().top - anchor,
+      );
+      let p = 0;
+      for (let i = 0; i < tops.length - 1; i++) {
+        const span = tops[i + 1]! - tops[i]!;
+        p = i + Math.min(1, Math.max(0, -tops[i]! / span));
+        if (tops[i + 1]! > 0) break;
+      }
+      progress.current = p;
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -120,7 +131,10 @@ export function Story() {
   return (
     <div id="top" ref={wrap} className="relative bg-ink text-bone">
       {/* The stage: stays in view while the blocks of text scroll past it. */}
-      <div className="sticky top-0 h-svh overflow-hidden" aria-hidden="true">
+      <div
+        className="sticky top-0 z-10 h-[44svh] overflow-hidden bg-ink shadow-[0_14px_22px_6px_var(--color-ink)] lg:z-0 lg:h-svh lg:bg-transparent lg:shadow-none"
+        aria-hidden="true"
+      >
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_28%,rgb(255_236_205/0.09),transparent_58%)] lg:bg-[radial-gradient(ellipse_at_74%_48%,rgb(255_236_205/0.1),transparent_50%)]" />
         {three ? (
           <Suspense fallback={<FlatPainting />}>
@@ -133,8 +147,8 @@ export function Story() {
         <div className="absolute inset-y-0 left-0 hidden w-[52%] bg-gradient-to-r from-ink via-ink/80 to-transparent lg:block" />
       </div>
 
-      {/* The text, pulled up over the stage. */}
-      <div className="relative -mt-[100svh]">
+      {/* The text: below the painting on phones, pulled up beside it on wide screens. */}
+      <div className="relative lg:-mt-[100svh]">
         <Block labelledBy="hero-title">
           <h1 id="hero-title" className="site-h text-[clamp(2.9rem,6.4vw,5.6rem)]">
             There’s more to every artwork.

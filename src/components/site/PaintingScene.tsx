@@ -132,7 +132,7 @@ function Painting({
     };
   }, [art, gl]);
 
-  // Where the painting sits: to the right of the text on wide screens, above it on phones.
+  // Where the painting sits: to the right of the text on wide screens, in its own area on phones.
   const layout = useMemo(() => {
     const cam = camera as THREE.PerspectiveCamera;
     const visH = 2 * cam.position.z * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
@@ -141,8 +141,9 @@ function Painting({
       const s = Math.min(1.2, (visW * 0.4) / W, (visH * 0.56) / H);
       return { x: visW * 0.21, y: 0, s };
     }
-    const s = Math.min((visW * 0.84) / W, (visH * 0.38) / H);
-    return { x: 0, y: visH * 0.2, s };
+    // Phones: the painting has the top of the screen to itself, below the header.
+    const s = Math.min((visW * 0.8) / W, (visH * 0.66) / H);
+    return { x: 0, y: -visH * 0.09, s };
   }, [camera, size]);
 
   useFrame((state, dt) => {
